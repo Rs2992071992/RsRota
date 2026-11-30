@@ -480,3 +480,88 @@ export const tarefaUpdateSchema = z.object({
   descricao: z.string().trim().max(1000).nullable().optional(),
   concluida: z.boolean().optional(),
 });
+
+// --- Calendário de saídas (pedidos de transporte) -----------------------------
+
+const diaSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida (use AAAA-MM-DD)");
+
+export const ESTADOS_PEDIDO_TRANSPORTE = ["PENDENTE", "ACEITE", "PLANEADO", "EM_ROTA", "ENTREGUE", "CANCELADO"] as const;
+export const ESTADOS_SAIDA = ["PLANEADA", "CONFIRMADA", "CANCELADA"] as const;
+
+/** Destino de uma volta-modelo. `id` presente = destino já existente (mantém os pedidos ligados). */
+export const destinoVoltaSchema = z.object({
+  id: z.number().int().positive().optional(),
+  nome: z.string().trim().min(1, "Nome do destino obrigatório").max(120),
+  morada: z.string().trim().max(300).default(""),
+  lat: z.number().min(-90).max(90).nullable().optional(),
+  lng: z.number().min(-180).max(180).nullable().optional(),
+});
+
+export const voltaModeloSchema = z.object({
+  nome: z.string().trim().min(1, "Nome obrigatório").max(80),
+  etiqueta: z.string().trim().max(40).nullable().optional(),
+  ativa: z.boolean().optional(),
+  destinos: z.array(destinoVoltaSchema).max(200).default([]),
+});
+
+export type VoltaModeloForm = z.infer<typeof voltaModeloSchema>;
+
+export const linhaPedidoTransporteSchema = z.object({
+  tipoPaleteId: z.number().int().positive("Tipo de palete obrigatório"),
+  quantidade: z.number().int().min(1, "Quantidade deve ser ≥ 1").max(500),
+});
+
+const pedidoTransporteBase = z.object({
+  clienteId: z.number().int().positive("Cliente obrigatório"),
+  destinoId: z.number().int().positive().nullable().optional(),
+  destinoNome: z.string().trim().max(120).optional(),
+  destinoMorada: z.string().trim().max(300).optional(),
+  janelaInicio: diaSchema,
+  janelaFim: diaSchema,
+  notas: z.string().trim().max(1000).nullable().optional(),
+  linhas: z.array(linhaPedidoTransporteSchema).min(1, "Indique pelo menos uma linha de paletes").max(20),
+});
+
+export const pedidoTransporteSchema = pedidoTransporteBase
+  .refine((d) => d.janelaInicio <= d.janelaFim, { message: "A janela termina antes de começar.", path: ["janelaFim"] })
+  .refine((d) => !!d.destinoId || !!d.destinoNome?.trim(), { message: "Indique o destino.", path: ["destinoNome"] });
+
+export type PedidoTransporteForm = z.infer<typeof pedidoTransporteSchema>;
+
+export const pedidoTransporteUpdateSchema = pedidoTransporteBase
+  .partial()
+  .extend({ estado: z.enum(["ACEITE", "CANCELADO"]).optional() })
+  .refine((d) => !d.janelaInicio || !d.janelaFim || d.janelaInicio <= d.janelaFim, {
+    message: "A janela termina antes de começar.",
+    path: ["janelaFim"],
+  });
+
+export const saidaSchema = z.object({
+  dia: diaSchema,
+  veiculoId: z.number().int().positive("Veículo obrigatório"),
+  reboqueId: z.number().int().positive().nullable().optional(),
+  voltaModeloId: z.number().int().positive().nullable().optional(),
+  pedidoIds: z.array(z.number().int().positive()).max(100).default([]),
+  notas: z.string().trim().max(1000).nullable().optional(),
+});
+
+export type SaidaForm = z.infer<typeof saidaSchema>;
+
+export const saidaUpdateSchema = z.object({
+  dia: diaSchema.optional(),
+  veiculoId: z.number().int().positive().optional(),
+  reboqueId: z.number().int().positive().nullable().optional(),
+  notas: z.string().trim().max(1000).nullable().optional(),
+  adicionarPedidoIds: z.array(z.number().int().positive()).max(100).optional(),
+  removerPedidoIds: z.array(z.number().int().positive()).max(100).optional(),
+  /** Ordem de descarga dos pedidos da saída (ids, do primeiro ao último a descarregar). */
+  ordemPedidoIds: z.array(z.number().int().positive()).max(100).optional(),
+});
+
+export type SaidaUpdateForm = z.infer<typeof saidaUpdateSchema>;
+
+export const indisponibilidadeSchema = z.object({
+  veiculoId: z.number().int().positive("Veículo obrigatório"),
+  dia: diaSchema,
+  motivo: z.string().trim().max(200).nullable().optional(),
+});

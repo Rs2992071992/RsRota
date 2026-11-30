@@ -47,7 +47,7 @@ export async function DELETE(_req: Request, props: { params: Promise<{ id: strin
   } catch (e) {
     if (ehErroFkRestricao(e)) {
       return NextResponse.json(
-        { erro: "Este tipo de palete tem pedidos associados. Desative-o em vez de apagar." },
+        { erro: "Este tipo de palete tem pedidos (de carga ou de transporte) associados. Desative-o em vez de apagar." },
         { status: 409 },
       );
     }

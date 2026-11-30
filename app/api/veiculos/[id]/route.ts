@@ -71,7 +71,7 @@ export async function DELETE(_req: Request, props: { params: Promise<{ id: strin
   } catch (e) {
     if (ehErroFkRestricao(e)) {
       return NextResponse.json(
-        { erro: "Não é possível apagar: há carregamentos associados a este veículo." },
+        { erro: "Não é possível apagar: há carregamentos ou saídas associados a este veículo." },
         { status: 409 },
       );
     }

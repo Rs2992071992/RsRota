@@ -18,17 +18,19 @@ export async function DELETE(_req: Request, props: { params: Promise<{ nome: str
   const params = await props.params;
   const nome = decodeURIComponent(params.nome);
 
-  const [nParagens, nDevis, nPedidos] = await Promise.all([
+  const [nParagens, nDevis, nPedidos, nTransporte] = await Promise.all([
     prisma.paragem.count({ where: { cliente: nome } }),
     prisma.devis.count({ where: { cliente: nome } }),
     prisma.pedidoPalete.count({ where: { cliente: { nome } } }),
+    prisma.pedidoTransporte.count({ where: { cliente: { nome } } }),
   ]);
 
-  if (nParagens > 0 || nDevis > 0 || nPedidos > 0) {
+  if (nParagens > 0 || nDevis > 0 || nPedidos > 0 || nTransporte > 0) {
     const partes = [
       nParagens > 0 ? `${nParagens} paragem(ns)` : null,
       nDevis > 0 ? `${nDevis} orçamento(s)` : null,
       nPedidos > 0 ? `${nPedidos} pedido(s) de paletes` : null,
+      nTransporte > 0 ? `${nTransporte} pedido(s) de transporte` : null,
     ].filter(Boolean);
     return NextResponse.json(
       {

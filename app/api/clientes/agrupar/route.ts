@@ -79,6 +79,12 @@ export async function POST(req: Request) {
         data: { clienteId: canonico.id },
       });
 
+      // Idem para os pedidos de transporte (calendário de saídas): FK real a Cliente.id.
+      await tx.pedidoTransporte.updateMany({
+        where: { clienteId: { in: idsVariantes } },
+        data: { clienteId: canonico.id },
+      });
+
       await tx.cliente.deleteMany({ where: { nome: { in: variantes } } });
     }
 
