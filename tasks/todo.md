@@ -2,6 +2,9 @@
 
 Plano completo: `/Users/miguel/.claude/plans/quero-que-construas-uma-piped-sphinx.md`
 
+## 🆕 IDEIA em planeamento (2026-11-18): portal de pedidos de transporte + auto-planeamento de voltas
+Plano completo em tasks/plano-pedidos-transporte.md. DECIDIDO: só para a transportadora do Ricardo → módulo da RsRota (perfil CLIENTE). DESENHO FECHADO 2026-11-30 (secções 13-14 do plano): sem dias fixos, sistema reordena, camião escolhido por saída; V1 = calendário de saídas só do lado do escritório (branch feat/saidas), portal do cliente depois. Aguarda OK do Ricardo para começar. DECIDIDO 2026-11-30: origem = sempre a base; janela = prazo de ENTREGA; zonas substituídas por VOLTAS-MODELO (lista ordenada de destinos por morada; pedido encaixa pela morada) — ver secção 12 do plano. Caso nº 1 do Ricardo: Blowtec 5 + Tecfil 2 + Plasgal 8 paletes → Lisboa = 1 camião a 15 paletes; ecrã central = calendário de saídas com % de ocupação (ver secção 11 do plano). Camiões saem sempre do mesmo sítio. Em aberto: a janela é de recolha ou de entrega? zonas = origem ou destino? Respondido (2026-11-30): zonas Norte/Centro/Sul; cliente dá JANELA de datas; aprovação sempre pelo escritório; volume sem limite. Em aberto: fronteiras das zonas, dias de trabalho, ocupação mínima para sair, base única, e 3–5 casos reais (F0). Nada implementado.
+
 ## 🗺️ PLANO RsRota — próximas sessões (proposto 2026-11-18, aguarda confirmação do Ricardo)
 
 Contexto: a demo de venda está concluída (ver secção "vender a app" mais abaixo). Este plano é só da app
@@ -23,6 +26,21 @@ Para cada ponto: eu mostro 1–2 rotas reais com o número antes/depois; o Ricar
 - [ ] d) Trajeto vazio até à recolha registado como recolha carregada
 - [ ] e) % da carga usa capacidade teórica de grelha, não a ocupação real da planta (memória coef-carga-percentagem-pendente)
 - Critério de pronto: testes novos por ponto decidido; rotas antigas só mudam se o Ricardo aprovar (snapshots/histórico preservados)
+
+**Relatório de leitura feito em 2026-11-18** (62 rotas, 330 paragens; completo em `tasks/analise-fase2-2026-11-18.txt`, só local; nada foi escrito na BD).
+Os números mudaram desde as notas de outubro (entraram mais rotas):
+- (a) Receita fora do rateio: **445 €** em 7 rotas (era 395 €); todas são paragens VAZIO com receita. Proposta: repartir pelos
+  mesmos clientes que partilham o custo desse VAZIO (simetria custo/receita). Totais da rota não mudam, só a margem por cliente.
+- (b) Margem: simples **18,9 %** (dashboard) vs ponderada **16,3 %**. Achado novo: **15 de 62 rotas não têm receita** (9 235 € de
+  custo) e ficam FORA das duas médias — a margem mostrada é otimista. Proposta: mostrar a ponderada e avisar "15 rotas sem receita".
+  Primeiro perguntar ao Ricardo se são rotas não faturadas ou receita por preencher.
+- (c) 10 paragens com coef > 100 %: 8 são paragens MISTAS (entrega + recolha somam ~100 % + ~100 % = 200 %: faz sentido para o rateio,
+  confunde como "% de carga"). Proposta: manter o cálculo e mostrar na coluna "100 % + 100 %" (ou limitar a apresentação).
+  **Anomalia a investigar (não decidida):** RIC-A23, paragem VAZIO "Tec-migsantos" mostra coef 118 % com 0 paletes.
+- (d) Km até à 1.ª recolha (camião vazio) contados como carregados: **11 paragens com km, 3 744 km, 4 799 € de custo** (maiores:
+  Tec-mesnard 1 367 km/1 834 €, Percam 717 km/911 €, profopal 568 km/689 €). Falta medir o efeito real no custo (consumo vazio vs carregado)
+  antes de decidir; é decisão de negócio: cobrar ao cliente da recolha (como hoje) ou tratar como VAZIO partilhado.
+- (e) % de carga vs ocupação real da planta: ainda NÃO analisado.
 
 ### Fase 3 — Offline completo na app do Motorista (valor para quem está na estrada)
 Ordem por risco (menor primeiro), cada uma com fila local + reenvio + testes de simulação (como em 2026-10-28):
