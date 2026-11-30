@@ -143,15 +143,17 @@ model Veiculo {
   dataLimiteInspecao DateTime?
   inspecaoVerificada Boolean   @default(false)
 
-  pneus         Pneu[]
-  paragens      Paragem[]
-  manutencoes   Manutencao[]
-  avarias       Avaria[]
-  carregamentos Carregamento[]
+  pneus              Pneu[]
+  paragens           Paragem[]
+  manutencoes        Manutencao[]
+  avarias            Avaria[]
+  carregamentos      Carregamento[]
+  saidas             Saida[]
+  indisponibilidades IndisponibilidadeVeiculo[]
   // Tabela de consumo (L/100km por escalão de carga) própria deste veículo —
   // opcional; sem linhas, o cálculo cai na tabela global (TabelaConsumo com
   // veiculoId null, ver abaixo).
-  consumoTabela TabelaConsumo[]
+  consumoTabela      TabelaConsumo[]
 
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
@@ -391,7 +393,8 @@ model Cliente {
   empresaId Int?
   empresa   Empresa? @relation(fields: [empresaId], references: [id])
 
-  pedidosPalete PedidoPalete[]
+  pedidosPalete     PedidoPalete[]
+  pedidosTransporte PedidoTransporte[]
 
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
@@ -529,8 +532,9 @@ model TipoPalete {
   ativo         Boolean @default(true)
   ordem         Int     @default(0)
 
-  pedidos  PedidoPalete[]
-  paragens Paragem[]
+  pedidos                PedidoPalete[]
+  linhasPedidoTransporte PedidoTransporteLinha[]
+  paragens               Paragem[]
 
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
@@ -553,6 +557,7 @@ model Reboque {
 
   carregamentos     Carregamento[]
   veiculosHabituais Veiculo[]
+  saidas            Saida[]
 
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
@@ -575,6 +580,7 @@ model Carregamento {
   reboque   Reboque? @relation(fields: [reboqueId], references: [id], onDelete: SetNull)
 
   pedidos PedidoPalete[]
+  saida   Saida?
 
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
@@ -621,4 +627,142 @@ model LoginFalha {
   chave        String   @id
   tentativas   Int      @default(0)
   janelaInicio DateTime @default(now())
+}
+
+// ---------------------------------------------------------------------------
+// Calendário de saídas (pedidos de transporte → voltas → saídas)
+// ---------------------------------------------------------------------------
+// Origem sempre na base; o escritório define VOLTAS-MODELO (grupos de destinos)
+// e regista pedidos com uma janela de ENTREGA. Uma SAÍDA é a viagem concreta de
+// um dia, com veículo (+ reboque) e os pedidos que leva; confirmada, gera um
+// Carregamento (planta + PDF). Tabelas só aditivas: nada do que já existe muda.
+
+/// Grupo de destinos (ex.: "Lisboa"). Sem dias nem camião habitual.
+model VoltaModelo {
+  id       Int     @id @default(autoincrement())
+  nome     String  @unique
+  etiqueta String? // agrupamento livre (ex.: "Norte")
+  ativa    Boolean @default(true)
+
+  destinos VoltaModeloDestino[]
+  saidas   Saida[]
+
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+}
+
+/// Um destino de entrega dentro de uma volta-modelo (nome + morada).
+model VoltaModeloDestino {
+  id            Int         @id @default(autoincrement())
+  voltaModeloId Int
+  voltaModelo   VoltaModelo @relation(fields: [voltaModeloId], references: [id], onDelete: Cascade)
+
+  nome   String
+  morada String
+  lat    Float?
+  lng    Float?
+  ordem  Int    @default(0) // ordem inicial (o sistema pode reordenar)
+
+  pedidos PedidoTransporte[]
+
+  @@index([voltaModeloId])
+}
+
+/// Pedido de transporte: quem pede, para onde, quantas paletes e até quando.
+model PedidoTransporte {
+  id Int @id @default(autoincrement())
+
+  // Quem pede e paga (ex.: Blowtec).
+  clienteId Int
+  cliente   Cliente @relation(fields: [clienteId], references: [id], onDelete: Restrict)
+
+  // Destino: ligado a uma paragem de volta-modelo, ou texto livre ("sem volta").
+  destinoId     Int?
+  destino       VoltaModeloDestino? @relation(fields: [destinoId], references: [id], onDelete: SetNull)
+  destinoNome   String
+  destinoMorada String
+
+  // Janela de ENTREGA (datas, sem hora).
+  janelaInicio DateTime @db.Date
+  janelaFim    DateTime @db.Date
+
+  estado String  @default("ACEITE") // PENDENTE | ACEITE | PLANEADO | EM_ROTA | ENTREGUE | CANCELADO
+  notas  String?
+
+  linhas      PedidoTransporteLinha[]
+  saidaPedido SaidaPedido?
+
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@index([estado])
+  @@index([destinoId])
+  @@index([janelaFim])
+  @@index([clienteId])
+}
+
+/// Linha de um pedido: tipo de palete + quantidade.
+model PedidoTransporteLinha {
+  id           Int              @id @default(autoincrement())
+  pedidoId     Int
+  pedido       PedidoTransporte @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  tipoPaleteId Int
+  tipoPalete   TipoPalete       @relation(fields: [tipoPaleteId], references: [id], onDelete: Restrict)
+  quantidade   Int
+
+  @@index([pedidoId])
+  @@index([tipoPaleteId])
+}
+
+/// Viagem concreta: um dia, um veículo (+ reboque) e os pedidos que leva.
+model Saida {
+  id Int @id @default(autoincrement())
+
+  voltaModeloId Int?
+  voltaModelo   VoltaModelo? @relation(fields: [voltaModeloId], references: [id], onDelete: SetNull)
+
+  dia    DateTime @db.Date
+  estado String   @default("PLANEADA") // PLANEADA | CONFIRMADA | CANCELADA
+  notas  String?
+
+  veiculoId Int
+  veiculo   Veiculo  @relation(fields: [veiculoId], references: [id], onDelete: Restrict)
+  reboqueId Int?
+  reboque   Reboque? @relation(fields: [reboqueId], references: [id], onDelete: SetNull)
+
+  // Preenchido ao confirmar (gera o Carregamento com a planta).
+  carregamentoId Int?          @unique
+  carregamento   Carregamento? @relation(fields: [carregamentoId], references: [id], onDelete: SetNull)
+
+  pedidos SaidaPedido[]
+
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@index([dia])
+  @@index([veiculoId])
+  @@index([voltaModeloId])
+}
+
+/// Pedido dentro de uma saída (um pedido só pode estar numa saída).
+model SaidaPedido {
+  id       Int              @id @default(autoincrement())
+  saidaId  Int
+  saida    Saida            @relation(fields: [saidaId], references: [id], onDelete: Cascade)
+  pedidoId Int              @unique
+  pedido   PedidoTransporte @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  ordem    Int              @default(0) // ordem de descarga
+
+  @@index([saidaId])
+}
+
+/// Dia em que um veículo não está disponível (além de avarias/manutenções abertas).
+model IndisponibilidadeVeiculo {
+  id        Int      @id @default(autoincrement())
+  veiculoId Int
+  veiculo   Veiculo  @relation(fields: [veiculoId], references: [id], onDelete: Cascade)
+  dia       DateTime @db.Date
+  motivo    String?
+
+  @@unique([veiculoId, dia])
 }
