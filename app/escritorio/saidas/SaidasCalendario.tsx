@@ -1,0 +1,467 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import PedidoForm from "./PedidoForm";
+import SaidasNav from "./SaidasNav";
+import { chamarApi, type PedidoVista, type Planeamento, type SaidaVista, type SugestaoVista } from "./tipos";
+import { ddmm, diaCurto, ehFimDeSemana, intervaloSemana, nomeDiaCurto, segundaDaSemana, somarDias } from "./dias";
+
+type SugestoesDoPedido = SugestaoVista[] | "a-carregar" | { erro: string };
+
+const corOcupacao = (s: SaidaVista) =>
+  !s.cabe ? "bg-red-500" : s.ocupacaoPct >= 90 ? "bg-amber-500" : s.ocupacaoPct >= 50 ? "bg-emerald-500" : "bg-sky-500";
+
+const ROTULO_ALERTA = { ATRASADO: "Atrasado", URGENTE: "Urgente", NORMAL: "" } as const;
+
+export default function SaidasCalendario({ dados, segunda }: { dados: Planeamento; segunda: string }) {
+  const router = useRouter();
+  const [erro, setErro] = useState("");
+  const [aviso, setAviso] = useState<{ texto: string; semana?: string } | null>(null);
+  const [aTrabalhar, setATrabalhar] = useState(false);
+  const [sugestoes, setSugestoes] = useState<Record<number, SugestoesDoPedido>>({});
+  const [formPedido, setFormPedido] = useState<{ inicial?: PedidoVista } | null>(null);
+  const [novaSaida, setNovaSaida] = useState<{ dia: string } | null>(null);
+  const [marcarIndisp, setMarcarIndisp] = useState<{ dia: string } | null>(null);
+
+  const dias = Array.from({ length: 7 }, (_, i) => somarDias(segunda, i));
+  const semanaAnterior = somarDias(segunda, -7);
+  const semanaSeguinte = somarDias(segunda, 7);
+  const semanaDeHoje = segundaDaSemana(dados.hoje);
+
+  const destinosConhecidos = dados.voltas.flatMap((v) => v.destinos.map((d) => ({ nome: d.nome, morada: d.morada, volta: v.nome })));
+
+  async function executar(fn: () => Promise<{ ok: boolean; erro: string | null }>, ok?: { texto: string; semana?: string }) {
+    setErro("");
+    setAviso(null);
+    setATrabalhar(true);
+    const r = await fn();
+    setATrabalhar(false);
+    if (!r.ok) return setErro(r.erro ?? "Erro.");
+    if (ok) setAviso(ok);
+    router.refresh();
+  }
+
+  async function pedirSugestoes(p: PedidoVista) {
+    setSugestoes((s) => ({ ...s, [p.id]: "a-carregar" }));
+    try {
+      const res = await fetch(`/api/pedidos-transporte/${p.id}/sugestoes`);
+      const j = await res.json();
+      setSugestoes((s) => ({ ...s, [p.id]: res.ok ? (j.sugestoes as SugestaoVista[]) : { erro: j.erro ?? "Erro." } }));
+    } catch {
+      setSugestoes((s) => ({ ...s, [p.id]: { erro: "Erro de ligação." } }));
+    }
+  }
+
+  function aplicarSugestao(p: PedidoVista, sv: SugestaoVista) {
+    const s = sv.sugestao;
+    if (s.tipo === "SAIDA_EXISTENTE") {
+      return executar(
+        () => chamarApi("PATCH", `/api/saidas/${s.saidaId}`, { adicionarPedidoIds: [p.id] }),
+        { texto: `Pedido junto à saída de ${diaCurto(s.dia)}.`, semana: segundaDaSemana(s.dia) },
+      ).then(() => setSugestoes((x) => ({ ...x, [p.id]: [] })));
+    }
+    if (s.tipo === "NOVA_SAIDA") {
+      return executar(
+        () =>
+          chamarApi("POST", "/api/saidas", {
+            dia: s.dia,
+            veiculoId: s.veiculoId,
+            reboqueId: s.reboqueId,
+            voltaModeloId: p.voltaModelo?.id ?? null,
+            pedidoIds: [p.id],
+          }),
+        { texto: `Saída criada para ${diaCurto(s.dia)}.`, semana: segundaDaSemana(s.dia) },
+      ).then(() => setSugestoes((x) => ({ ...x, [p.id]: [] })));
+    }
+  }
+
+  const saidasDoDia = (dia: string) => dados.saidas.filter((s) => s.dia === dia);
+  const indispDoDia = (dia: string) => dados.indisponibilidades.filter((i) => i.dia === dia);
+  const nomeVeiculo = (id: number) => dados.veiculos.find((v) => v.id === id)?.nome ?? `#${id}`;
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h1 className="text-2xl font-bold">Saídas</h1>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setNovaSaida({ dia: dados.hoje })} className="btn-secondary text-sm">+ Nova saída</button>
+          <button onClick={() => setFormPedido({})} className="btn text-sm">+ Novo pedido</button>
+        </div>
+      </div>
+      <SaidasNav />
+
+      {aTrabalhar && <p className="rounded-lg bg-blue-50 p-3 text-sm text-blue-800">A processar… (pode demorar alguns segundos)</p>}
+      {erro && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{erro}</p>}
+      {aviso && (
+        <p className="flex flex-wrap items-center gap-2 rounded-lg bg-green-50 p-3 text-sm text-green-800">
+          {aviso.texto}
+          {aviso.semana && aviso.semana !== segunda && (
+            <Link href={`/escritorio/saidas?semana=${aviso.semana}`} className="font-medium underline">Ver essa semana</Link>
+          )}
+        </p>
+      )}
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Link href={`/escritorio/saidas?semana=${semanaAnterior}`} className="btn-secondary px-3 py-1.5 text-sm" aria-label="Semana anterior">←</Link>
+        <span className="min-w-44 text-center font-semibold">{intervaloSemana(segunda)}</span>
+        <Link href={`/escritorio/saidas?semana=${semanaSeguinte}`} className="btn-secondary px-3 py-1.5 text-sm" aria-label="Semana seguinte">→</Link>
+        {segunda !== semanaDeHoje && (
+          <Link href="/escritorio/saidas" className="text-sm text-brand hover:underline">Esta semana</Link>
+        )}
+      </div>
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+        {dias.map((dia) => {
+          const hojeEste = dia === dados.hoje;
+          return (
+            <div key={dia} className={`flex min-h-40 flex-col rounded-xl border p-2 ${hojeEste ? "border-brand bg-blue-50/40" : ehFimDeSemana(dia) ? "border-gray-200 bg-gray-50" : "border-gray-200 bg-white"}`}>
+              <div className="mb-2 flex items-center justify-between">
+                <span className={`text-sm font-semibold ${hojeEste ? "text-brand" : ""}`}>
+                  <span className="capitalize">{nomeDiaCurto(dia)}</span> {ddmm(dia)}
+                </span>
+                <div className="flex gap-1">
+                  <button onClick={() => setMarcarIndisp({ dia })} className="rounded px-1 text-xs text-gray-400 hover:bg-gray-100 hover:text-gray-700" title="Marcar um veículo como indisponível neste dia">🚫</button>
+                  <button onClick={() => setNovaSaida({ dia })} className="rounded px-1.5 text-sm text-gray-400 hover:bg-gray-100 hover:text-brand" title="Nova saída neste dia">＋</button>
+                </div>
+              </div>
+
+              {indispDoDia(dia).map((i) => (
+                <div key={i.id} className="mb-1 flex items-center justify-between rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-600">
+                  <span title={i.motivo ?? ""}>🚫 {nomeVeiculo(i.veiculoId)}</span>
+                  <button onClick={() => executar(() => chamarApi("DELETE", `/api/indisponibilidades?id=${i.id}`))} className="text-gray-400 hover:text-red-600" aria-label="Remover indisponibilidade">✕</button>
+                </div>
+              ))}
+
+              <div className="space-y-2">
+                {saidasDoDia(dia).map((s) => (
+                  <CartaoSaida key={s.id} s={s} desabilitado={aTrabalhar} executar={executar} />
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      <div>
+        <h2 className="mb-2 text-lg font-semibold">
+          Pedidos por planear <span className="text-sm font-normal text-gray-500">({dados.pedidosPorPlanear.length})</span>
+        </h2>
+        {dados.pedidosPorPlanear.length === 0 ? (
+          <div className="card text-sm text-gray-500">Não há pedidos à espera de saída. Registe um com “Novo pedido”.</div>
+        ) : (
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+            {dados.pedidosPorPlanear.map((p) => (
+              <div key={p.id} className={`card space-y-2 p-3 ${p.alerta === "ATRASADO" ? "border-red-300" : p.alerta === "URGENTE" ? "border-amber-300" : ""}`}>
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">{p.clienteNome}</p>
+                    <p className="text-sm text-gray-600">→ {p.destinoNome}</p>
+                  </div>
+                  <span className="whitespace-nowrap rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold">{p.paletes} pal.</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                  <span className="text-gray-500">entregar {ddmm(p.janelaInicio)} – {ddmm(p.janelaFim)}</span>
+                  {p.alerta !== "NORMAL" && (
+                    <span className={`rounded-full px-2 py-0.5 font-medium ${p.alerta === "ATRASADO" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{ROTULO_ALERTA[p.alerta]}</span>
+                  )}
+                  {p.voltaModelo ? (
+                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-blue-700">{p.voltaModelo.nome}</span>
+                  ) : (
+                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600">sem volta</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button onClick={() => pedirSugestoes(p)} disabled={aTrabalhar} className="btn px-3 py-1 text-sm">Onde encaixa?</button>
+                  <button onClick={() => setFormPedido({ inicial: p })} className="btn-secondary px-3 py-1 text-sm">Editar</button>
+                  <button
+                    onClick={() => confirm("Cancelar este pedido?") && executar(() => chamarApi("PATCH", `/api/pedidos-transporte/${p.id}`, { estado: "CANCELADO" }))}
+                    className="px-2 py-1 text-sm text-gray-400 hover:text-red-600"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+                <ListaSugestoes valor={sugestoes[p.id]} onEscolher={(sv) => aplicarSugestao(p, sv)} desabilitado={aTrabalhar} />
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {formPedido && (
+        <PedidoForm
+          clientes={dados.clientes}
+          tiposPalete={dados.tiposPalete}
+          destinos={destinosConhecidos}
+          hoje={dados.hoje}
+          inicial={formPedido.inicial}
+          onClose={() => setFormPedido(null)}
+          onSaved={() => {
+            setFormPedido(null);
+            router.refresh();
+          }}
+        />
+      )}
+      {novaSaida && (
+        <NovaSaidaModal
+          dados={dados}
+          diaInicial={novaSaida.dia}
+          onClose={() => setNovaSaida(null)}
+          onSaved={(dia) => {
+            setNovaSaida(null);
+            setAviso({ texto: `Saída criada para ${diaCurto(dia)}.`, semana: segundaDaSemana(dia) });
+            router.refresh();
+          }}
+        />
+      )}
+      {marcarIndisp && (
+        <IndisponibilidadeModal
+          dados={dados}
+          dia={marcarIndisp.dia}
+          onClose={() => setMarcarIndisp(null)}
+          onSaved={() => {
+            setMarcarIndisp(null);
+            router.refresh();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ListaSugestoes({ valor, onEscolher, desabilitado }: { valor: SugestoesDoPedido | undefined; onEscolher: (s: SugestaoVista) => void; desabilitado: boolean }) {
+  if (valor === undefined) return null;
+  if (valor === "a-carregar") return <p className="text-xs text-gray-500">A procurar onde encaixa…</p>;
+  if (!Array.isArray(valor)) return <p className="text-xs text-red-600">{valor.erro}</p>;
+  if (valor.length === 0) return null;
+  return (
+    <ul className="space-y-1 border-t border-gray-100 pt-2">
+      {valor.map((sv, i) => {
+        const s = sv.sugestao;
+        if (s.tipo === "SEM_OPCAO") {
+          const msg =
+            s.motivo === "NAO_CABE"
+              ? "Não cabe em nenhum veículo — divida o pedido em duas partes."
+              : s.motivo === "JANELA_EXPIRADA"
+                ? "A janela de entrega já passou — fale com o cliente para a alargar."
+                : "Cabe, mas não há veículo livre dentro da janela.";
+          return <li key={i} className="rounded bg-amber-50 p-2 text-xs text-amber-800">{msg}</li>;
+        }
+        const texto =
+          s.tipo === "SAIDA_EXISTENTE"
+            ? `Juntar à saída de ${diaCurto(s.dia)} · ${sv.saida?.veiculoNome ?? ""} (${s.ocupacaoAntes}% → ${s.ocupacaoDepois}%)`
+            : `Nova saída em ${diaCurto(s.dia)} · ${sv.veiculoNome ?? ""}${sv.reboqueNome ? ` + ${sv.reboqueNome}` : ""} (${s.ocupacaoDepois}%)`;
+        return (
+          <li key={i}>
+            <button onClick={() => onEscolher(sv)} disabled={desabilitado} className="w-full rounded-lg border border-brand/30 bg-blue-50/50 px-2 py-1.5 text-left text-xs font-medium text-brand hover:bg-blue-50 disabled:opacity-50">
+              {s.tipo === "SAIDA_EXISTENTE" ? "＋ " : "★ "}
+              {texto}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function CartaoSaida({
+  s,
+  desabilitado,
+  executar,
+}: {
+  s: SaidaVista;
+  desabilitado: boolean;
+  executar: (fn: () => Promise<{ ok: boolean; erro: string | null }>, ok?: { texto: string; semana?: string }) => Promise<void>;
+}) {
+  const planeada = s.estado === "PLANEADA";
+  const ids = s.pedidos.map((p) => p.id);
+
+  function mover(i: number, delta: number) {
+    const novo = [...ids];
+    const j = i + delta;
+    if (j < 0 || j >= novo.length) return;
+    [novo[i], novo[j]] = [novo[j], novo[i]];
+    executar(() => chamarApi("PATCH", `/api/saidas/${s.id}`, { ordemPedidoIds: novo }));
+  }
+
+  return (
+    <div className={`rounded-lg border p-2 text-xs ${s.estado === "CONFIRMADA" ? "border-green-300 bg-green-50/50" : "border-gray-200 bg-white shadow-sm"}`}>
+      <div className="flex items-start justify-between gap-1">
+        <div>
+          <p className="font-semibold">{s.veiculo.nome}{s.reboque ? <span className="font-normal text-gray-500"> + {s.reboque.nome}</span> : null}</p>
+          <p className="text-gray-500">{s.voltaModelo?.nome ?? "sem volta"}</p>
+        </div>
+        <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${planeada ? "bg-gray-100 text-gray-600" : "bg-green-100 text-green-700"}`}>
+          {planeada ? "Planeada" : "Confirmada"}
+        </span>
+      </div>
+
+      <div className="mt-2" title={`${s.totalPaletes} paletes`}>
+        <div className="flex items-center justify-between">
+          <span className="text-gray-600">{s.totalPaletes} pal.</span>
+          <span className={`font-semibold ${s.cabe ? "" : "text-red-600"}`}>{s.cabe ? `${s.ocupacaoPct}%` : `${s.naoColocados} sem espaço`}</span>
+        </div>
+        <div className="h-2 overflow-hidden rounded-full bg-gray-200">
+          <div className={`h-full ${corOcupacao(s)}`} style={{ width: `${Math.min(100, s.ocupacaoPct)}%` }} />
+        </div>
+      </div>
+
+      <ol className="mt-2 space-y-1">
+        {s.pedidos.map((p, i) => (
+          <li key={p.id} className="flex items-start justify-between gap-1 rounded bg-gray-50 px-1.5 py-1">
+            <span className="min-w-0">
+              <span className="text-gray-400">{i + 1}.</span> <span className="font-medium">{p.clienteNome}</span>
+              <span className="block break-words text-gray-500">→ {p.destinoNome} · {p.paletes} pal.</span>
+            </span>
+            {planeada && (
+              <span className="flex shrink-0 flex-col">
+                <span className="flex">
+                  <button disabled={desabilitado || i === 0} onClick={() => mover(i, -1)} className="px-0.5 text-gray-400 hover:text-gray-800 disabled:opacity-30" title="Descarrega mais cedo">↑</button>
+                  <button disabled={desabilitado || i === s.pedidos.length - 1} onClick={() => mover(i, 1)} className="px-0.5 text-gray-400 hover:text-gray-800 disabled:opacity-30" title="Descarrega mais tarde">↓</button>
+                  <button disabled={desabilitado} onClick={() => executar(() => chamarApi("PATCH", `/api/saidas/${s.id}`, { removerPedidoIds: [p.id] }))} className="px-0.5 text-gray-400 hover:text-red-600" title="Tirar da saída">✕</button>
+                </span>
+              </span>
+            )}
+          </li>
+        ))}
+        {s.pedidos.length === 0 && <li className="text-gray-400">Sem pedidos — junte-os a partir de “Onde encaixa?”.</li>}
+      </ol>
+
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {planeada && (
+          <>
+            <button
+              disabled={desabilitado || s.pedidos.length === 0 || !s.cabe}
+              onClick={() => executar(() => chamarApi("POST", `/api/saidas/${s.id}/confirmar`), { texto: "Saída confirmada: a carga e a planta foram criadas." })}
+              className="rounded-md bg-brand px-2 py-1 font-medium text-white hover:bg-brand-light disabled:opacity-40"
+            >
+              Confirmar
+            </button>
+            <button
+              disabled={desabilitado}
+              onClick={() => confirm("Apagar esta saída? Os pedidos voltam a ficar por planear.") && executar(() => chamarApi("DELETE", `/api/saidas/${s.id}`))}
+              className="px-1 text-gray-400 hover:text-red-600"
+            >
+              Apagar
+            </button>
+          </>
+        )}
+        {s.carregamentoId != null && (
+          <Link href={`/escritorio/cargas/${s.carregamentoId}`} className="font-medium text-brand hover:underline">Abrir carga e planta →</Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Modal({ titulo, onClose, children }: { titulo: string; onClose: () => void; children: React.ReactNode }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4">
+      <div className="my-8 w-full max-w-md rounded-xl bg-white p-5 shadow-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="font-semibold">{titulo}</h3>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-700" aria-label="Fechar">✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function NovaSaidaModal({ dados, diaInicial, onClose, onSaved }: { dados: Planeamento; diaInicial: string; onClose: () => void; onSaved: (dia: string) => void }) {
+  const [dia, setDia] = useState(diaInicial);
+  const [config, setConfig] = useState(dados.configs[0] ? `${dados.configs[0].veiculoId}:${dados.configs[0].reboqueId ?? ""}` : "");
+  const [voltaId, setVoltaId] = useState<number | "">("");
+  const [erro, setErro] = useState("");
+  const [aGravar, setAGravar] = useState(false);
+
+  async function criar() {
+    setErro("");
+    if (!config) return setErro("Escolha o veículo.");
+    const [v, r] = config.split(":");
+    setAGravar(true);
+    const res = await chamarApi("POST", "/api/saidas", { dia, veiculoId: Number(v), reboqueId: r ? Number(r) : null, voltaModeloId: voltaId === "" ? null : voltaId, pedidoIds: [] });
+    setAGravar(false);
+    if (!res.ok) return setErro(res.erro ?? "Erro.");
+    onSaved(dia);
+  }
+
+  return (
+    <Modal titulo="Nova saída" onClose={onClose}>
+      {erro && <p className="mb-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">{erro}</p>}
+      {dados.configs.length === 0 ? (
+        <p className="text-sm text-gray-500">Não há veículos com a caixa de carga configurada. Preencha o comprimento e a largura em <strong>Veículos</strong>.</p>
+      ) : (
+        <div className="space-y-3">
+          <div>
+            <label className="label">Dia</label>
+            <input type="date" className="input" value={dia} onChange={(e) => setDia(e.target.value)} />
+          </div>
+          <div>
+            <label className="label">Veículo</label>
+            <select className="input" value={config} onChange={(e) => setConfig(e.target.value)}>
+              {dados.configs.map((c) => (
+                <option key={`${c.veiculoId}:${c.reboqueId ?? ""}`} value={`${c.veiculoId}:${c.reboqueId ?? ""}`}>{c.nome}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="label">Volta-modelo (opcional)</label>
+            <select className="input" value={voltaId} onChange={(e) => setVoltaId(e.target.value ? Number(e.target.value) : "")}>
+              <option value="">— sem volta —</option>
+              {dados.voltas.map((v) => (
+                <option key={v.id} value={v.id}>{v.nome}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      )}
+      <div className="mt-5 flex justify-end gap-2">
+        <button onClick={onClose} className="btn-secondary">Cancelar</button>
+        <button onClick={criar} disabled={aGravar || dados.configs.length === 0} className="btn">{aGravar ? "A criar…" : "Criar"}</button>
+      </div>
+    </Modal>
+  );
+}
+
+function IndisponibilidadeModal({ dados, dia, onClose, onSaved }: { dados: Planeamento; dia: string; onClose: () => void; onSaved: () => void }) {
+  const [veiculoId, setVeiculoId] = useState<number | "">(dados.veiculos[0]?.id ?? "");
+  const [motivo, setMotivo] = useState("");
+  const [erro, setErro] = useState("");
+  const [aGravar, setAGravar] = useState(false);
+
+  async function marcar() {
+    setErro("");
+    if (!veiculoId) return setErro("Escolha o veículo.");
+    setAGravar(true);
+    const res = await chamarApi("POST", "/api/indisponibilidades", { veiculoId, dia, motivo: motivo.trim() || null });
+    setAGravar(false);
+    if (!res.ok) return setErro(res.erro ?? "Erro.");
+    onSaved();
+  }
+
+  return (
+    <Modal titulo={`Veículo indisponível — ${diaCurto(dia)}`} onClose={onClose}>
+      {erro && <p className="mb-3 rounded-lg bg-red-50 p-2 text-sm text-red-700">{erro}</p>}
+      <div className="space-y-3">
+        <div>
+          <label className="label">Veículo</label>
+          <select className="input" value={veiculoId} onChange={(e) => setVeiculoId(e.target.value ? Number(e.target.value) : "")}>
+            {dados.veiculos.map((v) => (
+              <option key={v.id} value={v.id}>{v.nome}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="label">Motivo (opcional)</label>
+          <input className="input" value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="ex.: revisão, folga" />
+        </div>
+      </div>
+      <div className="mt-5 flex justify-end gap-2">
+        <button onClick={onClose} className="btn-secondary">Cancelar</button>
+        <button onClick={marcar} disabled={aGravar} className="btn">{aGravar ? "A gravar…" : "Marcar"}</button>
+      </div>
+    </Modal>
+  );
+}

@@ -2,6 +2,48 @@
 
 Formato: [data] | o que correu mal | regra para evitar
 
+- [2026-11-30] | Ao criar as tabelas do calendário de saídas (`PedidoTransporte` →
+  `Cliente`, `PedidoTransporteLinha` → `TipoPalete`, `Saida` → `Veiculo`, todas
+  `onDelete: Restrict`) o código que JÁ existia a fundir/apagar essas entidades
+  (`/api/clientes/agrupar`, `/api/clientes/[nome]` DELETE, `/api/veiculos/[id]`,
+  `/api/tipos-palete/[id]`) não conhecia as FKs novas e passaria a dar 500/erro
+  de FK. Apanhado ANTES de publicar, por pesquisa (`grep` a `cliente.delete`,
+  `veiculo.delete`…), e confirmado a testar os DELETE contra a BD real. | Mesma
+  regra de 2026-08-04, agora com precedente: sempre que uma feature acrescenta
+  uma FK real a uma tabela que já tem código a apagar/fundir linhas dela, fazer
+  `grep` desse código ANTES de escrever a feature e corrigir (repontar no
+  agrupar, contar no DELETE, mensagem 409). Testar cada DELETE contra a BD.
+- [2026-11-30] | `prisma.$transaction(async (tx) => …)` com validação pesada
+  (veículo, janelas, motor de paletes, ~15 consultas seguidas) rebentava com
+  "Transaction already closed… timeout 5000 ms" → 500 em PATCH/confirmar. Só
+  apareceu ao testar contra a Neon real (cada consulta custa ~100–400 ms de
+  rede); `tsc`/vitest nunca o veriam. | Em transações interativas com várias
+  consultas usar `{ maxWait: 10_000, timeout: 30_000 }` (helper `transacao()` em
+  `lib/saidas-service.ts`), preferir `createMany` a um `create` por linha, e
+  testar SEMPRE o fluxo completo contra a BD remota (não só unitário).
+- [2026-11-30] | Depois de editar `NavLinks.tsx` com o `next dev` já a correr, a
+  página das Saídas deu "Hydration failed" (o servidor desenhou "Cargas" onde o
+  cliente tinha "Saídas"). Não era um bug do código: o servidor de
+  desenvolvimento ficou com o módulo antigo em memória. | Perante um erro de
+  hidratação logo a seguir a editar um componente partilhado (menu/layout),
+  reiniciar o `next dev` e repetir ANTES de procurar a causa no código.
+- [2026-11-30] | Em scripts `node -e "…"` dentro de bash, `$` e backticks dentro
+  de aspas duplas são expandidos pelo shell (regex com `\$transaction` partiu,
+  `` `caminho` `` foi executado como comando e apagou o texto). | Escrever
+  qualquer script de edição não trivial para um ficheiro (Write) e correr
+  `node ficheiro.js`; nunca passar regex/templates com `$` ou backticks por `-e`.
+- [2026-11-30] | Na demo de venda (repo novo `frota-demo`), 5 deploys seguidos
+  ficaram "Blocked" no Vercel Hobby: o autor dos commits tinha um email não
+  ligado à conta GitHub (`ricardosilva2992@…` e depois `gocris78@…` também
+  falharam no repo novo). Resolveu-se com o email privado do GitHub
+  (`<id>+<utilizador>@users.noreply.github.com`) + um commit vazio. | Em repos
+  novos ligados ao Vercel Hobby, definir logo `git config user.email` para o
+  noreply da conta e confirmar o 1.º deploy "Ready" antes de continuar.
+- [2026-11-30] | O sistema bloqueou um `git push` que levava para o GitHub um
+  relatório com nomes de clientes e valores reais. | Dados reais de negócio ficam
+  só locais (não comitar relatórios de análise); pedir autorização antes de
+  publicar qualquer ficheiro com dados reais.
+
 - [2026-10-01] | Pedi uma auditoria completa (agente Explore) comparando a
   app Android com o site, depois das correções pontuais de hoje
   (calculadora, preço combustível, editor completo, ícone de portagens).
