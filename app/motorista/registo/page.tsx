@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { getSessaoInfo } from "@/lib/session";
 import { linhasCargaParagem } from "@/lib/calc/cargaRota";
+import { recolhidoDaParagem } from "@/lib/calc/recolhidoParagem";
 import RegistoForm from "./RegistoForm";
 
 export const dynamic = "force-dynamic";
@@ -77,6 +78,8 @@ export default async function RegistoPage(
               paleteLarguraMm: true,
               tipoPalete: true,
               paletes: true,
+              pesoAproximado: true,
+              pesoAproximadoCarregado: true,
               recolha: true,
               tipoVeiculo: true,
               kmInicial: true,
@@ -143,6 +146,7 @@ export default async function RegistoPage(
           const semTipo = (ls: typeof entregues) => ls.map((l) => ({ comprimentoMm: l.comprimentoMm, larguraMm: l.larguraMm, nPaletes: l.nPaletes }));
           return { entregues: semTipo(entregues), recolhidas: semTipo(recolhidas) };
         })(),
+        recolhido: recolhidoDaParagem(p),
         tipoVeiculo: p.tipoVeiculo,
         kmInicial: p.kmInicial,
       }))}

@@ -74,6 +74,8 @@ interface ParagemRotaResumo {
   entregues: { comprimentoMm: number; larguraMm: number; nPaletes: number }[];
   /** Paletes carregadas nesta paragem (entram aqui, ficam a bordo). */
   recolhidas: { comprimentoMm: number; larguraMm: number; nPaletes: number }[];
+  /** O que esta paragem recolheu (paletes por tipo, meias, kg) — null se não recolheu. */
+  recolhido?: { linhas: { tipoPaleteId: number; nPaletes: number }[]; meias: number; kg: number } | null;
   tipoVeiculo: string;
   kmInicial: number;
 }
@@ -175,6 +177,30 @@ export default function RegistoForm({
     () => paragensRota.map((p) => p.portagensExtra).filter((v) => v > 0),
     [paragensRota],
   );
+
+  // O que as paragens anteriores desta rota recolheram (mais recente primeiro) — para o motorista ver
+  // quantas paletes/kg tem a bordo e descarregá-las com um toque (não tem de se lembrar).
+  const recolhasAnteriores = useMemo(
+    () =>
+      paragensRota
+        .filter((p) => p.recolhido)
+        .map((p) => ({ cliente: p.cliente, ...p.recolhido! }))
+        .reverse(),
+    [paragensRota],
+  );
+
+  /** Preenche a descarga desta paragem com o que foi recolhido numa paragem anterior. */
+  function usarRecolhido(r: (typeof recolhasAnteriores)[number]) {
+    const [primeira, ...resto] = r.linhas;
+    setF((prev) => ({
+      ...prev,
+      tipoPaleteId: primeira ? String(primeira.tipoPaleteId) : prev.tipoPaleteId,
+      nPaletes: primeira ? String(primeira.nPaletes) : "",
+      nMeiasPaletes: r.meias > 0 ? String(r.meias) : "",
+      pesoAproximado: r.kg > 0 ? String(r.kg) : "",
+    }));
+    setLinhasExtra(resto.map((l) => ({ tipoPaleteId: String(l.tipoPaleteId), nPaletes: String(l.nPaletes) })));
+  }
 
   function set<K extends keyof Campos>(k: K, v: Campos[K]) {
     setF((prev) => ({ ...prev, [k]: v }));
@@ -521,6 +547,17 @@ export default function RegistoForm({
             const semTipo = (ls: LinhaSimples[]) => ls.map(({ comprimentoMm, larguraMm, nPaletes }) => ({ comprimentoMm, larguraMm, nPaletes }));
             return { entregues: semTipo(entregues), recolhidas: semTipo(recolhidas) };
           })(),
+          recolhido:
+            tipoParagem === "DESCARGA" || !mostrarPaletes
+              ? null
+              : {
+                  linhas: (tipoParagem === "RECOLHA" ? linhasPaleteResolvidas : linhasCarregadasResolvidas).map((l) => ({
+                    tipoPaleteId: l.tipo.id,
+                    nPaletes: l.n,
+                  })),
+                  meias: Math.floor(num(tipoParagem === "RECOLHA" ? f.nMeiasPaletes : f.nMeiasPaletesCarregadas)),
+                  kg: num(f.pesoAproximadoCarregado),
+                },
           tipoVeiculo: payload.tipoVeiculo,
           kmInicial: payload.kmInicial,
         },
@@ -752,6 +789,40 @@ export default function RegistoForm({
             ))}
           </div>
         </div>
+        {mostrarPaletes && tipoParagem !== "RECOLHA" && recolhasAnteriores.length > 0 && (
+          <div className="col-span-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+            <p className="mb-2 font-semibold text-amber-900">Recolhido nas paragens anteriores</p>
+            <ul className="space-y-2">
+              {recolhasAnteriores.map((r, i) => {
+                const partes = [
+                  ...r.linhas.map((l) => {
+                    const nome = tiposPalete.find((t) => t.id === l.tipoPaleteId)?.nome;
+                    return `${l.nPaletes} paletes${nome ? ` ${nome}` : ""}`;
+                  }),
+                  ...(r.meias > 0 ? [`${r.meias} meias-paletes`] : []),
+                  ...(r.kg > 0 ? [`${r.kg.toLocaleString("pt-PT")} kg`] : []),
+                ];
+                return (
+                  <li key={i} className="flex items-center justify-between gap-2">
+                    <span className="text-amber-900">
+                      <strong>{r.cliente}</strong>: {partes.join(" · ") || "sem quantidades"}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => usarRecolhido(r)}
+                      className="shrink-0 rounded-md bg-white px-2 py-1 text-xs font-medium text-brand shadow-sm"
+                    >
+                      Descarregar isto
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="mt-2 text-xs text-amber-800">
+              Preenche a descarga com estas quantidades — corrija se for diferente.
+            </p>
+          </div>
+        )}
         {mostrarPaletes && (
           <>
             {(tipoParagem === "MISTA" || tipoParagem === "RECOLHA") && (
