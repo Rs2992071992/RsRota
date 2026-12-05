@@ -391,30 +391,63 @@ function empacotarPorFaixas(caixas: CaixaInput[], unidades: PaleteUnidade[]): Re
 }
 
 /**
+ * Orientação "por defeito" de uma palete em Automática: o LADO MAIOR AO TRAVÉS (a
+ * carregar a 2 por fila, ex.: 1200×800 com os 1200 de través), quando assim cabem pelo
+ * menos 2 lado a lado na largura da caixa. Paletes quadradas, ou em que só cabe 1 ao
+ * través, não têm preferência; orientações escolhidas pelo utilizador (COMPRIDO/TRAVES)
+ * nunca são alteradas. É só uma preferência: `empacotar` só a usa se não for preciso
+ * perder nenhuma palete.
+ */
+function orientacaoPorDefeito(caixa: CaixaInput, u: PaleteUnidade): "COMPRIDO" | "TRAVES" | null {
+  if (u.orientacao && u.orientacao !== "AUTO") return null;
+  if (u.comprimentoMm === u.larguraMm) return null;
+  const maior = Math.max(u.comprimentoMm, u.larguraMm);
+  if (Math.floor(caixa.larguraMm / maior) < 2) return null;
+  // TRAVES = rotacionada (larg = comprimentoMm); COMPRIDO = não rotacionada (larg = larguraMm).
+  return u.comprimentoMm >= u.larguraMm ? "TRAVES" : "COMPRIDO";
+}
+
+/**
  * Empacota as unidades nas caixas dadas, por ordem de chegada (`ordem`).
  * Caixas na ordem em que o overflow deve ser tentado (veículo, depois reboque).
  *
  * Corre três arrumações (faixas, MaxRects por encaixe justo, MaxRects a encher pela
- * frente) e devolve a que coloca mais paletes — em empate, a que gasta menos
- * comprimento (menos buracos à frente) e, persistindo o empate, a de faixas (grelha
- * mais regular). Cada algoritmo, isoladamente, é estável a anexar unidades no fim
- * (não reflui as já colocadas).
+ * frente), cada uma em duas "famílias": com as orientações como estão e com as paletes
+ * Automáticas atravessadas por defeito (ver `orientacaoPorDefeito`). Devolve:
+ *  1. o que coloca MAIS paletes (nunca se perde uma palete por preferência);
+ *  2. entre os que colocam o máximo, a família "atravessadas por defeito", se alguma o
+ *     conseguir (ex.: 1200×800 a 2 por fila);
+ *  3. dentro da família, a que gasta MENOS comprimento (sem buracos à frente);
+ *  4. em empate, a primeira da lista (faixas: grelha mais regular).
+ * Cada algoritmo, isoladamente, é estável a anexar unidades no fim (não reflui as já
+ * colocadas).
  */
 export function empacotar(caixas: CaixaInput[], unidades: PaleteUnidade[]): ResultadoPacking {
-  // Candidatos por ordem de preferência em empate total: faixas (grelha mais regular),
-  // MaxRects por encaixe justo, MaxRects a encher pela frente.
-  const candidatos = [
-    empacotarPorFaixas(caixas, unidades),
-    empacotarMaxRects(caixas, unidades, "BSSF"),
-    empacotarMaxRects(caixas, unidades, "FRENTE"),
+  const correr = (us: PaleteUnidade[]): ResultadoPacking[] => [
+    empacotarPorFaixas(caixas, us),
+    empacotarMaxRects(caixas, us, "BSSF"),
+    empacotarMaxRects(caixas, us, "FRENTE"),
   ];
+  const comoEstao = correr(unidades);
+
+  let atravessadas: ResultadoPacking[] = [];
+  if (caixas.length > 0) {
+    let mudou = false;
+    const comDefeito = unidades.map((u) => {
+      const o = orientacaoPorDefeito(caixas[0], u);
+      if (!o) return u;
+      mudou = true;
+      return { ...u, orientacao: o };
+    });
+    if (mudou) atravessadas = correr(comDefeito);
+  }
+
+  const maximo = Math.max(...comoEstao.map((r) => r.colocados.length), ...atravessadas.map((r) => r.colocados.length));
+  const comMaximo = (rs: ResultadoPacking[]) => rs.filter((r) => r.colocados.length === maximo);
+  const preferidos = comMaximo(atravessadas).length > 0 ? comMaximo(atravessadas) : comMaximo(comoEstao);
+
   const comprimentoGasto = (r: ResultadoPacking) => r.caixas.reduce((t, c) => t + c.comprimentoUsadoMm, 0);
-  // 1.º coloca mais paletes; 2.º gasta MENOS comprimento (sem buracos à frente a desperdiçar
-  // chão); 3.º, em empate, o primeiro da lista.
-  return candidatos.reduce((melhor, c) => {
-    if (c.colocados.length !== melhor.colocados.length) return c.colocados.length > melhor.colocados.length ? c : melhor;
-    return comprimentoGasto(c) < comprimentoGasto(melhor) ? c : melhor;
-  });
+  return preferidos.reduce((melhor, c) => (comprimentoGasto(c) < comprimentoGasto(melhor) ? c : melhor));
 }
 
 /** Combinações (sem repetição, por ordem) de `k` elementos de `arr`. */

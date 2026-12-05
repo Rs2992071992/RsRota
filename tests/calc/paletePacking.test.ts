@@ -161,16 +161,43 @@ describe("empacotar — Cliente C acrescentado por cima de A+B (estabilidade)", 
     expect(semSobreposicoes(comC.colocados)).toBe(true);
   });
 
-  it("acrescentar o Cliente C não altera a colocação de A+B já feita (append-only)", () => {
-    const antes = new Map(semC.colocados.map((c) => [`${c.clienteId}-${c.ordem}`, c]));
-    for (const depois of comC.colocados.filter((c) => c.clienteId === 1 || c.clienteId === 2)) {
-      const a = antes.get(`${depois.clienteId}-${depois.ordem}`);
+  it("acrescentar um cliente que cabe sem reorientar não altera a colocação de A+B já feita (append-only)", () => {
+    // Cliente D: 2× 1300×1100 (como o A, sem orientação por defeito) cabem nos espaços que sobram.
+    const clienteD = unidades(2, {
+      ordemInicial: 40,
+      clienteId: 4,
+      clienteNome: "Cliente D",
+      tipoPaleteId: 1,
+      tipoPaleteNome: "1300x1100",
+      comprimentoMm: 1300,
+      larguraMm: 1100,
+    });
+    const comD = empacotar([CAMIAO, REBOQUE], [...clienteA, ...clienteB, ...clienteD]);
+    expect(comD.naoColocados).toHaveLength(0);
+    // Compara A+B+D com A+B isolados.
+    const soAB = empacotar([CAMIAO, REBOQUE], [...clienteA, ...clienteB]);
+    const posAB = new Map(soAB.colocados.map((c) => [`${c.clienteId}-${c.ordem}`, c]));
+    for (const depois of comD.colocados.filter((c) => c.clienteId === 1 || c.clienteId === 2)) {
+      const a = posAB.get(`${depois.clienteId}-${depois.ordem}`);
       expect(a).toBeDefined();
       expect(depois.caixaId).toBe(a!.caixaId);
       expect(depois.x).toBe(a!.x);
       expect(depois.y).toBe(a!.y);
       expect(depois.rotacionado).toBe(a!.rotacionado);
     }
+  });
+
+  it("quando o Cliente C aperta a carga, A+B podem reorientar-se (2 → 3 por fila) mas NUNCA se perde uma palete", () => {
+    // Regra nova: as paletes em Automática ficam atravessadas por defeito (1200×800 a 2 por fila),
+    // mas só enquanto isso não custar paletes. Ao entrar o C a carga aperta e o motor passa a
+    // orientação que deixa caber mais; as paletes já colocadas podem por isso mudar de sítio.
+    const semCtudo = semC.colocados.filter((c) => c.clienteId === 1 || c.clienteId === 2);
+    const comCtudo = comC.colocados.filter((c) => c.clienteId === 1 || c.clienteId === 2);
+    expect(semCtudo).toHaveLength(16);
+    expect(comCtudo).toHaveLength(16);
+    expect(semSobreposicoes(comC.colocados)).toBe(true);
+    // e o C não ocupa menos do que ocuparia com a regra antiga (3 sem espaço, ver 1.º teste)
+    expect(comC.colocados.filter((c) => c.clienteId === 3)).toHaveLength(11);
   });
 });
 
