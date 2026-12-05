@@ -1,8 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { empacotar, expandirPedidosEmUnidades, type CaixaInput, type PedidoParaExpandir } from "@/lib/calc/paletePacking";
 
-// Carga real AO-33-PJ (caixa 7500×2480): 1 palete da Tec-santa tecla (1100×900, atravessada)
-// seguida de 8 da Tec-apoutada. Antes, o motor escolhia sempre a arrumação "por filas" em
+// Carga real AO-33-PJ (caixa 7500×2480): 1 palete do Cliente A (1100×900, atravessada)
+// seguida de 8 do Cliente B. Antes, o motor escolhia sempre a arrumação "por filas" em
 // caso de empate no nº de paletes, e deixava uma bolsa livre de 1380×900 ao lado da 1.ª palete,
 // junto à cabine (6400 mm gastos), quando a palete J cabia lá. Agora escolhe a que gasta menos.
 const CAIXA: CaixaInput = { id: "veiculo", label: "AO-33-PJ", comprimentoMm: 7500, larguraMm: 2480 };
@@ -21,12 +21,12 @@ const ped = (ordem: number, cliente: string, clienteId: number, q: number, c: nu
 });
 
 const PEDIDOS = [
-  ped(1, "Tec-santa tecla", 1, 1, 1100, 900, "TRAVES"),
-  ped(2, "Tec-apoutada", 2, 4, 1300, 1100, "AUTO"),
-  ped(3, "Tec-apoutada", 2, 2, 1100, 900, "AUTO"),
-  ped(4, "Tec-apoutada", 2, 1, 1100, 900, "TRAVES"),
-  ped(5, "Tec-apoutada", 2, 1, 1100, 900, "TRAVES"),
-  ped(6, "Tec-apoutada", 2, 1, 1100, 900, "TRAVES"),
+  ped(1, "Cliente A", 1, 1, 1100, 900, "TRAVES"),
+  ped(2, "Cliente B", 2, 4, 1300, 1100, "AUTO"),
+  ped(3, "Cliente B", 2, 2, 1100, 900, "AUTO"),
+  ped(4, "Cliente B", 2, 1, 1100, 900, "TRAVES"),
+  ped(5, "Cliente B", 2, 1, 1100, 900, "TRAVES"),
+  ped(6, "Cliente B", 2, 1, 1100, 900, "TRAVES"),
 ];
 
 describe("planta sem buracos à frente", () => {
