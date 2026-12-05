@@ -99,8 +99,10 @@ export default function CarregamentoDetalheEditor({
   // criado agora mesmo, sem esperar pelo router.refresh().
   const [clientesLocal, setClientesLocal] = useState<ClienteOpcao[]>(clientes);
   const [clienteNome, setClienteNome] = useState(clientesLocal[0]?.nome ?? "");
-  const [tipoPaleteId, setTipoPaleteId] = useState<number | "">(tiposPaleteAtivos[0]?.id ?? "");
-  const [quantidade, setQuantidade] = useState(1);
+  // Várias linhas (tipo + quantidade) para o MESMO cliente, adicionadas de uma vez.
+  const [linhasNovas, setLinhasNovas] = useState<{ tipoPaleteId: number | ""; quantidade: number | "" }[]>([
+    { tipoPaleteId: tiposPaleteAtivos[0]?.id ?? "", quantidade: 1 },
+  ]);
   const [reboqueEscolhido, setReboqueEscolhido] = useState<number | "">("");
   const [aGuardar, setAGuardar] = useState(false);
   const [erro, setErro] = useState("");
@@ -120,6 +122,10 @@ export default function CarregamentoDetalheEditor({
   const clienteExistente = sugestoesNomes.some(
     (n) => n.toLowerCase() === clienteNome.trim().toLowerCase(),
   );
+
+  const totalNovas = linhasNovas.reduce((t, l) => t + (typeof l.quantidade === "number" && l.quantidade > 0 ? l.quantidade : 0), 0);
+  const mudarLinhaNova = (i: number, parcial: Partial<{ tipoPaleteId: number | ""; quantidade: number | "" }>) =>
+    setLinhasNovas((ls) => ls.map((l, k) => (k === i ? { ...l, ...parcial } : l)));
 
   const naoColocadosAgrupados = agruparNaoColocados(detalhe.packing.naoColocados);
   const reboquesParaAnexar = reboquesAtivos.filter((r) => r.id !== detalhe.reboque?.id);
@@ -189,8 +195,16 @@ export default function CarregamentoDetalheEditor({
   async function adicionarPedido() {
     setErro("");
     const nome = clienteNome.trim();
-    if (!nome || !tipoPaleteId || quantidade <= 0) {
-      setErro("Escolha o cliente, o tipo de palete e uma quantidade válida.");
+    const linhasValidas = linhasNovas.filter(
+      (l): l is { tipoPaleteId: number; quantidade: number } =>
+        typeof l.tipoPaleteId === "number" && typeof l.quantidade === "number" && l.quantidade > 0,
+    );
+    if (!nome || linhasValidas.length === 0) {
+      setErro("Escolha o cliente e indique pelo menos um tipo de palete com uma quantidade válida.");
+      return;
+    }
+    if (linhasValidas.length < linhasNovas.length) {
+      setErro("Há linhas sem tipo de palete ou sem quantidade — preencha-as ou remova-as (✕).");
       return;
     }
     setAGuardar(true);
@@ -201,7 +215,7 @@ export default function CarregamentoDetalheEditor({
       const res = await fetch(`/api/carregamentos/${detalhe.id}/pedidos`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clienteId, tipoPaleteId, quantidade }),
+        body: JSON.stringify({ clienteId, linhas: linhasValidas }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -209,7 +223,7 @@ export default function CarregamentoDetalheEditor({
         return;
       }
       setClienteNome("");
-      setQuantidade(1);
+      setLinhasNovas([{ tipoPaleteId: tiposPaleteAtivos[0]?.id ?? "", quantidade: 1 }]);
       setSimulacao(null);
       // Reaproveita a arrumação mais compacta a cada palete nova, em vez de
       // esperar por um clique manual em "Otimizar disposição" — melhor esforço,
@@ -565,8 +579,8 @@ export default function CarregamentoDetalheEditor({
             É preciso ter pelo menos um tipo de palete ativo (em Parâmetros) para adicionar pedidos.
           </p>
         ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-            <div className="sm:col-span-2">
+          <div className="space-y-3">
+            <div>
               <label className="label">Cliente</label>
               <div className="flex gap-2">
                 <input
@@ -629,32 +643,59 @@ export default function CarregamentoDetalheEditor({
               )}
             </div>
             <div>
-              <label className="label">Tipo de palete</label>
-              <select
-                className="input"
-                value={tipoPaleteId}
-                onChange={(e) => setTipoPaleteId(Number(e.target.value))}
-              >
-                {tiposPaleteAtivos.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.nome}
-                  </option>
+              <label className="label">
+                Paletes{" "}
+                {totalNovas > 0 && <span className="font-normal text-gray-400">({totalNovas} no total)</span>}
+              </label>
+              <div className="space-y-2">
+                {linhasNovas.map((l, i) => (
+                  <div key={i} className="flex gap-2">
+                    <select
+                      className="input"
+                      value={l.tipoPaleteId}
+                      onChange={(e) => mudarLinhaNova(i, { tipoPaleteId: Number(e.target.value) })}
+                    >
+                      {tiposPaleteAtivos.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.nome}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      className="input w-28"
+                      placeholder="Qtd."
+                      value={l.quantidade}
+                      onChange={(e) => mudarLinhaNova(i, { quantidade: e.target.value === "" ? "" : Number(e.target.value) })}
+                    />
+                    {linhasNovas.length > 1 && (
+                      <button
+                        onClick={() => setLinhasNovas((ls) => ls.filter((_, k) => k !== i))}
+                        className="px-2 text-gray-400 hover:text-red-600"
+                        aria-label="Remover linha"
+                        title="Remover esta linha"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
                 ))}
-              </select>
+              </div>
+              <button
+                onClick={() => setLinhasNovas((ls) => [...ls, { tipoPaleteId: tiposPaleteAtivos[0]?.id ?? "", quantidade: 1 }])}
+                className="mt-2 text-sm text-brand hover:underline"
+              >
+                + outro tipo de palete (do mesmo cliente)
+              </button>
             </div>
             <div>
-              <label className="label">Quantidade</label>
-              <input
-                type="number"
-                min={1}
-                className="input"
-                value={quantidade}
-                onChange={(e) => setQuantidade(Number(e.target.value))}
-              />
-            </div>
-            <div className="flex items-end">
-              <button onClick={adicionarPedido} disabled={aGuardar} className="btn w-full">
-                {aGuardar ? "A adicionar…" : "+ Adicionar"}
+              <button onClick={adicionarPedido} disabled={aGuardar} className="btn w-full sm:w-auto">
+                {aGuardar
+                  ? "A adicionar…"
+                  : linhasNovas.length > 1
+                    ? `+ Adicionar ${linhasNovas.length} linhas`
+                    : "+ Adicionar"}
               </button>
             </div>
           </div>
