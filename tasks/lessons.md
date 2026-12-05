@@ -2,6 +2,39 @@
 
 Formato: [data] | o que correu mal | regra para evitar
 
+- [2026-12-05] | Planta de carga com buraco à frente (carga real AO-33-PJ, bolsa livre
+  de 1380×900 junto à cabine, 6400 mm gastos). Causa: `empacotar` corria 2 algoritmos
+  (faixas e MaxRects) e, em EMPATE no nº de paletes, ficava sempre com o das faixas,
+  mesmo gastando mais comprimento; a palete que cabia na bolsa foi parar ao fundo. Só
+  se percebeu reproduzindo a carga com os dados reais (só leitura) e vendo o mapa
+  ASCII da arrumação. | Ao mexer no motor de arrumação: (1) reproduzir primeiro o caso
+  do utilizador com os dados reais; (2) comparar motor ANTIGO e NOVO sobre TODAS as rotas
+  e cargas reais (guardar o módulo antigo num ficheiro temporário e correr a mesma
+  análise 2×; métricas: paletes colocadas, "cabe tudo?", comprimento gasto, área livre)
+  — exigir 0 pioras antes de publicar; (3) o critério de escolha entre candidatos é:
+  mais paletes > preferência por defeito > menos comprimento > ordem fixa.
+- [2026-12-05] | A regra nova "1200×800 a 2 por fila por defeito" partiu o teste de
+  estabilidade (acrescentar um cliente no fim não mexia nas paletes já arrumadas). Em
+  vez de o apagar ou de abdicar da salvaguarda "nunca perder uma palete por
+  preferência", li o teste, reproduzi o cenário (com o cliente C a carga aperta e o
+  motor tem de passar de 2 para 3 por fila) e reescrevi-o em dois: a garantia
+  append-only continua a valer quando o cliente novo cabe sem reorientar; quando aperta,
+  nunca se perde uma palete mas as já colocadas podem reorientar-se. | Um teste de
+  invariante que falha depois de uma mudança intencional não se apaga nem se
+  "ajusta até passar": perceber a razão, decidir o que continua verdadeiro, escrever
+  isso (um teste que ainda discrimina) e dizer ao utilizador o que mudou.
+- [2026-12-05] | Escrevi um teste com premissa aritmética errada ("20 paletes
+  1200×800 cabem numa caixa 7500×2480": precisam de 19,2 m² e a caixa tem 18,6 m²; o
+  máximo é 18). Apanhado porque o teste falhava com o motor ANTIGO e com o NOVO. | Antes
+  de escrever um teste de capacidade, fazer a conta da área/filas; e confirmar que o
+  teste novo FALHA com o código antigo (troca temporária do ficheiro) — se falha nos dois,
+  o erro é do teste.
+- [2026-12-05] | O motor de paletes existe em 2 cópias (site e app Motorista) que têm de
+  ficar idênticas. | Ao alterar `lib/calc/paletePacking.ts`: backup da cópia Android
+  (`_backup_pre_<assunto>/`), copiar o ficheiro, `npm run build` na app Android e avisar
+  que só o próximo APK traz o motor novo (até lá os avisos "sem espaço" da app e do site
+  podem divergir).
+
 - [2026-10-01] | Pedi uma auditoria completa (agente Explore) comparando a
   app Android com o site, depois das correções pontuais de hoje
   (calculadora, preço combustível, editor completo, ícone de portagens).
