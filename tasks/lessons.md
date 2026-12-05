@@ -1523,3 +1523,14 @@ Formato: [data] | o que correu mal | regra para evitar
   principais (escritório e motorista) num browser real a recolher
   violações/exceções, em modo produção; e em elementos SVG `<title>` usar
   sempre UMA string (template literal), nunca vários filhos.
+- [2026-12-05] | O Ricardo temia que descarregar numa paragem o que se recolheu antes não fosse
+  abatido (A descarrega e recolhe p/ B; B descarrega e recolhe p/ C; C descarrega o fim). Reproduzido: sem
+  `faturarCliente` o motor dava 30/32/28 paletes a bordo em vez de 10/12/8 (a recolha contava como carga
+  inicial E a descarga seguinte contava outra vez). O formulário do motorista nem tem "Faturar a" (é o
+  escritório que o põe). | Em `estadosDaRota` há agora uma conta corrente por tipo de palete, dentro de cada
+  segmento (VAZIO corta): cada paragem DESCARREGA primeiro (gasta recolhas anteriores, mais antigas
+  primeiro) e só depois recolhe; só o que sobra é carga inicial. O `faturarCliente` continua a mandar.
+  Pressuposto assumido: carga inicial mínima (se for do mesmo tipo que uma recolha posterior, subestima).
+  Validado em 70 rotas reais: 8 mudam, todas para baixo e todas coerentes com o que se passou. Peso em
+  trânsito (perRoute) NÃO foi alterado — mexe em consumo/custo, precisa de decisão e comparação própria.
+  Copiar `cargaRota.ts` para a app Motorista Android quando se gerar o próximo APK.

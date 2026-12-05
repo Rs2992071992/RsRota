@@ -111,8 +111,9 @@ describe("cadeia: recolhe, descarrega e volta a carregar no mesmo sítio, entreg
     expect(volta!.caixas.flatMap((c) => c.itens)).toHaveLength(22);
   });
 
-  it("sem marcar a recolha da Gesplast o motor não adivinha o destino (fica como está)", () => {
-    expect(verificarEspacoCarga([CAMIAO], REB, rota(null)).totalPaletes).toBe(44);
+  it("sem marcar a recolha da Gesplast, a conta corrente descobre sozinha que as 22 são as mesmas", () => {
+    // Antes dava 44 (as 22 recolhidas + as 22 da entrega final contadas a dobra).
+    expect(verificarEspacoCarga([CAMIAO], REB, rota(null)).totalPaletes).toBe(22);
   });
 });
 

@@ -502,6 +502,69 @@ function estadosDaRota(
     return segId;
   });
 
+  // 3) Conta corrente a bordo (paragens fora das linhas acima, ou seja, sem
+  // `faturarCliente` a ligar recolha->entrega). Percorre a rota por ordem: em
+  // cada paragem DESCARREGA primeiro (gasta o que já foi recolhido antes e
+  // ainda está a bordo, do mais antigo para o mais recente, por tipo de
+  // palete) e só depois RECOLHE. Só o que sobra por gastar é carga que já vinha
+  // do início — antes contava-se também a recolha, e a mesma palete aparecia a
+  // dobra (A recolhe 12 para B; B descarrega essas 12 → antes 12 + 12 a bordo).
+  // Assume a carga inicial mínima possível; se a carga inicial também for do
+  // mesmo tipo, o `faturarCliente` continua a ser a forma de o indicar.
+  const chaveTipo = (l: LinhaCarga) => `${l.tipoPaleteId}|${l.comprimentoMm}x${l.larguraMm}`;
+  const entreguesRest: LinhaCarga[][] = ordenadas.map((p) => p.entregues);
+  const recolhidasRest: LinhaCarga[][] = ordenadas.map((p) => p.recolhidas);
+  const consumos: { origem: number; destino: number; linhas: LinhaCarga[] }[] = [];
+  {
+    type Entrada = { origem: number; linha: LinhaCarga; resto: number };
+    const todas: Entrada[] = [];
+    const restantes = new Map<number, Entrada[]>();
+    let pool: Entrada[] = [];
+    let segAtual = -1;
+    ordenadas.forEach((p, i) => {
+      if (segmentoDe[i] !== segAtual) {
+        segAtual = segmentoDe[i];
+        pool = [];
+      }
+      if (p.tipoVeiculo === "VAZIO") return;
+      if (!destinosLinha.has(i) && p.entregues.length > 0 && pool.length > 0) {
+        const residuais: LinhaCarga[] = [];
+        for (const e of p.entregues) {
+          let falta = e.nPaletes;
+          for (const entrada of pool) {
+            if (falta <= 0) break;
+            if (entrada.resto <= 0 || chaveTipo(entrada.linha) !== chaveTipo(e)) continue;
+            const t = Math.min(falta, entrada.resto);
+            entrada.resto -= t;
+            falta -= t;
+            consumos.push({ origem: entrada.origem, destino: i, linhas: [{ ...entrada.linha, nPaletes: t }] });
+          }
+          if (falta > 0) residuais.push({ ...e, nPaletes: falta });
+        }
+        entreguesRest[i] = residuais;
+      }
+      if (!origensLinha.has(i)) {
+        for (const r of p.recolhidas) {
+          const entrada = { origem: i, linha: r, resto: r.nPaletes };
+          pool.push(entrada);
+          todas.push(entrada);
+        }
+      }
+    });
+    // O que ficou por gastar de cada recolha continua a bordo até ao fim do segmento.
+    for (const entrada of todas) {
+      if (entrada.resto === entrada.linha.nPaletes) continue; // intacta
+      (restantes.get(entrada.origem) ?? restantes.set(entrada.origem, []).get(entrada.origem)!).push(entrada);
+    }
+    restantes.forEach((entradas, origem) => {
+      const intactas = ordenadas[origem].recolhidas.filter((r) => !entradas.some((e) => e.linha === r));
+      recolhidasRest[origem] = [
+        ...intactas,
+        ...entradas.filter((e) => e.resto > 0).map((e) => ({ ...e.linha, nPaletes: e.resto })),
+      ];
+    });
+  }
+
   const estados: LinhaCarga[][] = [];
   // Corte j (j = 0..n): estado "mesmo antes de processar a paragem de
   // índice j" — mesma semântica de sempre (entregues em i>=j ainda a bordo,
@@ -527,8 +590,8 @@ function estadosDaRota(
     // entrega (lote distinto, nada a ver com a recolha) — ver RIC-Percam.
     ordenadas.forEach((p, i) => {
       if (trechoVazio || segmentoDe[i] !== segCorte) return;
-      if (i >= j && !destinosLinha.has(i)) aBordo.push(...p.entregues);
-      if (i < j && !origensLinha.has(i)) aBordo.push(...p.recolhidas);
+      if (i >= j && !destinosLinha.has(i)) aBordo.push(...entreguesRest[i]);
+      if (i < j && !origensLinha.has(i)) aBordo.push(...recolhidasRest[i]);
     });
 
     // 2) Linhas: recolhas já apanhadas (i<j) cujo alvo ainda não foi entregue
@@ -538,6 +601,12 @@ function estadosDaRota(
       const idxEntrega = entregaPorOrigem.get(i);
       if (idxEntrega == null || j <= idxEntrega) aBordo.push(...p.recolhidas);
     });
+
+    // 3) Recolhas gastas por uma descarga posterior (conta corrente): a bordo desde a
+    // recolha (origem < j) até ao corte da própria descarga (inclusive).
+    for (const c of consumos) {
+      if (c.origem < j && j <= c.destino && segmentoDe[c.destino] === segCorte && !trechoVazio) aBordo.push(...c.linhas);
+    }
 
     estados.push(aBordo);
   }
