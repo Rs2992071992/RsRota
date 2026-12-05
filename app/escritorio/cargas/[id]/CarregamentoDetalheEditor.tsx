@@ -127,6 +127,20 @@ export default function CarregamentoDetalheEditor({
   const mudarLinhaNova = (i: number, parcial: Partial<{ tipoPaleteId: number | ""; quantidade: number | "" }>) =>
     setLinhasNovas((ls) => ls.map((l, k) => (k === i ? { ...l, ...parcial } : l)));
 
+  // Resumo por cliente (somando as linhas): rodar paletes na planta divide as linhas e a lista
+  // completa fica enorme — o dia a dia faz-se na planta, a lista fica escondida em "Editar linhas".
+  const resumoClientes: { cliente: string; tipos: { nome: string; quantidade: number }[] }[] = [];
+  for (const p of detalhe.pedidos) {
+    let c = resumoClientes.find((x) => x.cliente === p.clienteNome);
+    if (!c) {
+      c = { cliente: p.clienteNome, tipos: [] };
+      resumoClientes.push(c);
+    }
+    const t = c.tipos.find((x) => x.nome === p.tipoPaleteNome);
+    if (t) t.quantidade += p.quantidade;
+    else c.tipos.push({ nome: p.tipoPaleteNome, quantidade: p.quantidade });
+  }
+
   const naoColocadosAgrupados = agruparNaoColocados(detalhe.packing.naoColocados);
   const reboquesParaAnexar = reboquesAtivos.filter((r) => r.id !== detalhe.reboque?.id);
 
@@ -506,6 +520,139 @@ export default function CarregamentoDetalheEditor({
 
       {erro && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{erro}</p>}
 
+      {/* Planta de carga */}
+      <div className="card">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+          <h3 className="font-semibold">Planta de carga</h3>
+          <div className="flex flex-wrap gap-2">
+            <button
+              onClick={otimizar}
+              disabled={aOtimizar || detalhe.pedidos.length < 2}
+              className="btn-secondary text-sm"
+            >
+              {aOtimizar ? "A calcular…" : "⚡ Otimizar disposição"}
+            </button>
+            <DescarregarPdfBotao
+              url={`/api/carregamentos/${detalhe.id}/planta-pdf`}
+              nomeFicheiro={`planta-carga-${detalhe.veiculo.nome}-${new Date(detalhe.data).toISOString().slice(0, 10)}`}
+              label="Imprimir planta de carga"
+            />
+          </div>
+        </div>
+
+        {simulacao && (
+          <div className="mb-3 rounded-lg border border-brand/30 bg-brand/5 p-3 text-sm">
+            {simulacao.jaOtima ? (
+              <div className="flex items-center justify-between gap-3">
+                <p>A disposição atual já aproveita o espaço da melhor forma possível.</p>
+                <button
+                  onClick={() => setSimulacao(null)}
+                  className="whitespace-nowrap text-gray-500 hover:text-gray-800"
+                >
+                  Fechar
+                </button>
+              </div>
+            ) : (
+              <>
+                <p className="mb-1 font-semibold">Ordem de carga sugerida:</p>
+                <ol className="mb-2 list-decimal pl-5">
+                  {simulacao.ordemSugerida
+                    .filter(
+                      (o, i, arr) => i === 0 || arr[i - 1].clienteNome !== o.clienteNome,
+                    )
+                    .map((o) => (
+                      <li key={o.pedidoId}>{o.clienteNome}</li>
+                    ))}
+                </ol>
+                <ul className="mb-3 space-y-0.5 text-gray-700">
+                  {linhasGanho(simulacao.ganho).map((l, i) => (
+                    <li key={i}>• {l}</li>
+                  ))}
+                </ul>
+                <div className="flex gap-2">
+                  <button onClick={aplicarOtimizacao} disabled={aOtimizar} className="btn text-sm">
+                    Aplicar esta ordem
+                  </button>
+                  <button
+                    onClick={() => setSimulacao(null)}
+                    className="text-sm text-gray-500 hover:text-gray-800"
+                  >
+                    Ignorar
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        <CarregamentoFloorPlan
+          caixas={detalhe.packing.caixas}
+          ordemPedidoIds={detalhe.pedidos.map((p) => p.id)}
+          onReordenar={moverPalete}
+          onRodarPalete={rodarPalete}
+          bloqueado={aReordenar}
+        />
+        <p className="mt-2 text-xs text-gray-400">
+          Arrasta uma palete para a colocar noutro ponto da carga — as restantes reajustam-se
+          sozinhas. O ↻ em cada palete roda só essa palete. Em &quot;Editar linhas&quot;, a coluna
+          &quot;Orientação&quot; define a orientação de uma linha inteira.
+        </p>
+      </div>
+
+      {/* Sugestão de reboque quando há paletes sem espaço */}
+      {detalhe.sugestoesReboque && detalhe.sugestoesReboque.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
+          <p className="mb-2 text-sm font-semibold text-amber-800">
+            Há paletes sem espaço — sugestão de reboque:
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {detalhe.sugestoesReboque.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => anexarReboque(s.id)}
+                className="btn-secondary text-sm"
+              >
+                Anexar {s.nome} ({s.comprimentoMm}×{s.larguraMm}mm
+                {s.caberiamTodos ? " — resolve tudo" : ` — cabem ${s.quantosCabemDosEmFalta}`})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Não colocados */}
+      {naoColocadosAgrupados.length > 0 && (
+        <div className="card border-red-200">
+          <h3 className="mb-2 font-semibold text-red-700">Sem espaço</h3>
+          <div className="scroll-fade-x overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead>
+                <tr>
+                  <th className="th">Cliente</th>
+                  <th className="th">Tipo de palete</th>
+                  <th className="th">Quantidade em falta</th>
+                  <th className="th">Motivo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {naoColocadosAgrupados.map((n, i) => (
+                  <tr key={i}>
+                    <td className="td">{n.clienteNome}</td>
+                    <td className="td">{n.tipoPaleteNome}</td>
+                    <td className="td">{n.quantidade}</td>
+                    <td className="td text-xs text-gray-500">
+                      {n.motivo === "NAO_CABE_ORIENTACAO"
+                        ? "Não cabe em nenhuma orientação nesta caixa"
+                        : "Sem espaço livre"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       {/* Reboque */}
       <div className="card">
         <h3 className="mb-2 font-semibold">Reboque</h3>
@@ -549,27 +696,6 @@ export default function CarregamentoDetalheEditor({
           </div>
         )}
       </div>
-
-      {/* Sugestão de reboque quando há paletes sem espaço */}
-      {detalhe.sugestoesReboque && detalhe.sugestoesReboque.length > 0 && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
-          <p className="mb-2 text-sm font-semibold text-amber-800">
-            Há paletes sem espaço — sugestão de reboque:
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {detalhe.sugestoesReboque.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => anexarReboque(s.id)}
-                className="btn-secondary text-sm"
-              >
-                Anexar {s.nome} ({s.comprimentoMm}×{s.larguraMm}mm
-                {s.caberiamTodos ? " — resolve tudo" : ` — cabem ${s.quantosCabemDosEmFalta}`})
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
 
       {/* Adicionar pedido */}
       <div className="card">
@@ -709,11 +835,30 @@ export default function CarregamentoDetalheEditor({
           <p className="text-sm text-gray-500">Ainda não há pedidos neste carregamento.</p>
         ) : (
           <>
-            <p className="mb-3 text-xs text-gray-400">
-              A ordem de carga (nº) define-se arrastando as paletes na planta abaixo. Cada linha é um
-              cliente + tipo de palete.
+            <ul className="space-y-1 text-sm">
+              {resumoClientes.map((c) => (
+                <li key={c.cliente}>
+                  <span className="font-medium">{c.cliente}</span>
+                  <span className="text-gray-600">
+                    {" "}
+                    — {c.tipos.map((t) => `${t.quantidade}× ${t.nome.replace(/x/gi, "×")}`).join(" · ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-gray-400">
+              Roda e arrasta as paletes diretamente na planta acima. A ordem de carga (nº) define-se
+              arrastando.
             </p>
-            <div className="scroll-fade-x overflow-x-auto">
+            <details className="mt-3 rounded-lg border border-gray-200 p-3">
+              <summary className="cursor-pointer text-sm font-medium text-brand">
+                Editar linhas ({detalhe.pedidos.length})
+              </summary>
+              <p className="mb-3 mt-2 text-xs text-gray-400">
+                Cada linha é um cliente + tipo de palete. Rodar uma palete na planta divide a linha em
+                duas.
+              </p>
+            <div className="scroll-fade-x hidden overflow-x-auto sm:block">
               <table className="min-w-full text-sm">
                 <thead>
                   <tr>
@@ -769,121 +914,52 @@ export default function CarregamentoDetalheEditor({
                 </tbody>
               </table>
             </div>
+            <ul className="space-y-3 sm:hidden">
+              {detalhe.pedidos.map((p, i) => (
+                <li key={p.id} className="rounded-lg border border-gray-200 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-medium">
+                        <span className="text-gray-400">{i + 1}.</span> {p.clienteNome}
+                      </p>
+                      <p className="text-sm text-gray-600">
+                        {p.quantidade} × {p.tipoPaleteNome}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => removerPedido(p.id)}
+                      className="px-1 text-red-500 hover:text-red-700"
+                      aria-label="Remover esta linha"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="mt-2 flex items-center gap-3">
+                    <select
+                      className="input py-1 text-xs"
+                      value={p.orientacao}
+                      onChange={(e) => rodarPedido(p.id, e.target.value as "AUTO" | "COMPRIDO" | "TRAVES")}
+                    >
+                      <option value="AUTO">Automática</option>
+                      <option value="COMPRIDO">Ao comprido ↕</option>
+                      <option value="TRAVES">Ao través ↔</option>
+                    </select>
+                    {p.quantidade >= 2 && (
+                      <button
+                        onClick={() => dividirPedido(p.id, p.quantidade)}
+                        className="whitespace-nowrap text-xs text-gray-500 hover:text-gray-800"
+                      >
+                        ✂ dividir
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            </details>
           </>
         )}
       </div>
-
-      {/* Planta de carga */}
-      <div className="card">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <h3 className="font-semibold">Planta de carga</h3>
-          <div className="flex flex-wrap gap-2">
-            <button
-              onClick={otimizar}
-              disabled={aOtimizar || detalhe.pedidos.length < 2}
-              className="btn-secondary text-sm"
-            >
-              {aOtimizar ? "A calcular…" : "⚡ Otimizar disposição"}
-            </button>
-            <DescarregarPdfBotao
-              url={`/api/carregamentos/${detalhe.id}/planta-pdf`}
-              nomeFicheiro={`planta-carga-${detalhe.veiculo.nome}-${new Date(detalhe.data).toISOString().slice(0, 10)}`}
-              label="Imprimir planta de carga"
-            />
-          </div>
-        </div>
-
-        {simulacao && (
-          <div className="mb-3 rounded-lg border border-brand/30 bg-brand/5 p-3 text-sm">
-            {simulacao.jaOtima ? (
-              <div className="flex items-center justify-between gap-3">
-                <p>A disposição atual já aproveita o espaço da melhor forma possível.</p>
-                <button
-                  onClick={() => setSimulacao(null)}
-                  className="whitespace-nowrap text-gray-500 hover:text-gray-800"
-                >
-                  Fechar
-                </button>
-              </div>
-            ) : (
-              <>
-                <p className="mb-1 font-semibold">Ordem de carga sugerida:</p>
-                <ol className="mb-2 list-decimal pl-5">
-                  {simulacao.ordemSugerida
-                    .filter(
-                      (o, i, arr) => i === 0 || arr[i - 1].clienteNome !== o.clienteNome,
-                    )
-                    .map((o) => (
-                      <li key={o.pedidoId}>{o.clienteNome}</li>
-                    ))}
-                </ol>
-                <ul className="mb-3 space-y-0.5 text-gray-700">
-                  {linhasGanho(simulacao.ganho).map((l, i) => (
-                    <li key={i}>• {l}</li>
-                  ))}
-                </ul>
-                <div className="flex gap-2">
-                  <button onClick={aplicarOtimizacao} disabled={aOtimizar} className="btn text-sm">
-                    Aplicar esta ordem
-                  </button>
-                  <button
-                    onClick={() => setSimulacao(null)}
-                    className="text-sm text-gray-500 hover:text-gray-800"
-                  >
-                    Ignorar
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-        )}
-
-        <CarregamentoFloorPlan
-          caixas={detalhe.packing.caixas}
-          ordemPedidoIds={detalhe.pedidos.map((p) => p.id)}
-          onReordenar={moverPalete}
-          onRodarPalete={rodarPalete}
-          bloqueado={aReordenar}
-        />
-        <p className="mt-2 text-xs text-gray-400">
-          Arrasta uma palete para a colocar noutro ponto da carga — as restantes reajustam-se
-          sozinhas. O ↻ em cada palete roda só essa palete. A coluna &quot;Orientação&quot; na
-          tabela define a orientação principal de uma linha inteira.
-        </p>
-      </div>
-
-      {/* Não colocados */}
-      {naoColocadosAgrupados.length > 0 && (
-        <div className="card border-red-200">
-          <h3 className="mb-2 font-semibold text-red-700">Sem espaço</h3>
-          <div className="scroll-fade-x overflow-x-auto">
-            <table className="min-w-full text-sm">
-              <thead>
-                <tr>
-                  <th className="th">Cliente</th>
-                  <th className="th">Tipo de palete</th>
-                  <th className="th">Quantidade em falta</th>
-                  <th className="th">Motivo</th>
-                </tr>
-              </thead>
-              <tbody>
-                {naoColocadosAgrupados.map((n, i) => (
-                  <tr key={i}>
-                    <td className="td">{n.clienteNome}</td>
-                    <td className="td">{n.tipoPaleteNome}</td>
-                    <td className="td">{n.quantidade}</td>
-                    <td className="td text-xs text-gray-500">
-                      {n.motivo === "NAO_CABE_ORIENTACAO"
-                        ? "Não cabe em nenhuma orientação nesta caixa"
-                        : "Sem espaço livre"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
 
       {/* Quanto mais cabe */}
       <div className="card">

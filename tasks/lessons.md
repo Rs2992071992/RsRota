@@ -2,6 +2,21 @@
 
 Formato: [data] | o que correu mal | regra para evitar
 
+- [2026-12-05] | Eu tinha dado tons por LINHA de pedido (e uma tabela com todas as linhas) à
+  planta de carga. O Ricardo mostrou a carga real: rodar uma palete na planta divide a
+  linha (qtd 1), por isso um cliente com 10 paletes passa a ter 10 linhas — a lista ficava
+  enorme e os tons variavam de palete para palete. | Qualquer vista que dependa de "linhas
+  de pedido" tem de agregar por (cliente, tipo de palete): resumo curto por cliente, tons
+  por tipo, tabela do PDF com totais; a lista completa fica escondida ("Editar linhas").
+  Antes de desenhar uma vista nova sobre estas linhas, testar com 10 linhas de qtd 1.
+- [2026-12-05] | Não havia como VER os PDFs gerados (sem pdftoppm; o visor do Edge em modo
+  sem janela sai em branco), por isso só se conferia o texto. Resolveu-se com um
+  visualizador de bolso: `pdfjs-dist@4` + `@napi-rs/canvas` numa pasta temporária (definir
+  `globalThis.Path2D/DOMMatrix/ImageData` do canvas e `standardFontDataUrl` para
+  `node_modules/pdfjs-dist/standard_fonts/`, senão o texto não aparece). Assim apanharam-se
+  2 defeitos antigos do PDF (setas ◄ ► que o Helvetica não tem; "Ordem" a começar em 2). |
+  Para validar um PDF novo, desenhá-lo em PNG e olhar; nunca dar um PDF por bom só pelo texto.
+
 - [2026-12-05] | Planta de carga com buraco à frente (carga real AO-33-PJ, bolsa livre
   de 1380×900 junto à cabine, 6400 mm gastos). Causa: `empacotar` corria 2 algoritmos
   (faixas e MaxRects) e, em EMPATE no nº de paletes, ficava sempre com o das faixas,
