@@ -114,22 +114,31 @@ interface Posicao {
   shortFit: number;
 }
 
-/** Melhor posição para um retângulo `larg×comp` entre os livres (Best-Short-
- * Side-Fit; desempate: menor y = mais ao fundo, depois menor x). `null` se não
- * cabe em nenhum livre. */
-function melhorPosicao(livres: RectLivre[], larg: number, comp: number): Posicao | null {
+/** Critério de escolha da posição: BSSF = encaixe mais justo (Best-Short-Side-Fit);
+ * FRENTE = a posição mais à frente (junto à cabine), como se carrega na prática. */
+type CriterioPosicao = "BSSF" | "FRENTE";
+
+/** `true` se `a` é melhor que `b` segundo o critério (desempates determinísticos). */
+function melhorQue(a: Posicao, b: Posicao, criterio: CriterioPosicao): boolean {
+  if (criterio === "FRENTE") {
+    if (a.y !== b.y) return a.y < b.y;
+    if (a.x !== b.x) return a.x < b.x;
+    return a.shortFit < b.shortFit;
+  }
+  if (a.shortFit !== b.shortFit) return a.shortFit < b.shortFit;
+  if (a.y !== b.y) return a.y < b.y;
+  return a.x < b.x;
+}
+
+/** Melhor posição para um retângulo `larg×comp` entre os livres, segundo o critério
+ * (BSSF: menor sobra; desempate menor y = mais à frente, depois menor x).
+ * `null` se não cabe em nenhum livre. */
+function melhorPosicao(livres: RectLivre[], larg: number, comp: number, criterio: CriterioPosicao = "BSSF"): Posicao | null {
   let melhor: Posicao | null = null;
   for (const r of livres) {
     if (larg > r.larg || comp > r.comp) continue;
     const cand: Posicao = { x: r.x, y: r.y, shortFit: Math.min(r.larg - larg, r.comp - comp) };
-    if (
-      melhor === null ||
-      cand.shortFit < melhor.shortFit ||
-      (cand.shortFit === melhor.shortFit && cand.y < melhor.y) ||
-      (cand.shortFit === melhor.shortFit && cand.y === melhor.y && cand.x < melhor.x)
-    ) {
-      melhor = cand;
-    }
+    if (melhor === null || melhorQue(cand, melhor, criterio)) melhor = cand;
   }
   return melhor;
 }
@@ -197,12 +206,12 @@ interface EstadoMaxRects {
   itens: PaleteColocada[];
 }
 
-function tentarColocar(estado: EstadoMaxRects, u: PaleteUnidade): PaleteColocada | null {
+function tentarColocar(estado: EstadoMaxRects, u: PaleteUnidade, criterio: CriterioPosicao = "BSSF"): PaleteColocada | null {
   const orients = orientacoesQueCabem(estado.caixa, u);
   if (orients.length === 0) return null; // nenhuma orientação cabe na caixa
 
   const avaliadas = orients
-    .map((o) => ({ o, pos: melhorPosicao(estado.livres, o.larg, o.comp) }))
+    .map((o) => ({ o, pos: melhorPosicao(estado.livres, o.larg, o.comp, criterio) }))
     .filter((a): a is { o: Orientacao; pos: Posicao } => a.pos !== null);
   if (avaliadas.length === 0) return null; // cabe na caixa vazia, mas não agora
 
@@ -215,9 +224,7 @@ function tentarColocar(estado: EstadoMaxRects, u: PaleteUnidade): PaleteColocada
     escolhida = !outra || preferida.pos.y <= outra.pos.y ? preferida : outra;
   } else {
     escolhida = avaliadas.reduce((m, a) => {
-      if (a.pos.shortFit !== m.pos.shortFit) return a.pos.shortFit < m.pos.shortFit ? a : m;
-      if (a.pos.y !== m.pos.y) return a.pos.y < m.pos.y ? a : m;
-      if (a.pos.x !== m.pos.x) return a.pos.x < m.pos.x ? a : m;
+      if (melhorQue(a.pos, m.pos, criterio)) return a;
       return m;
     });
   }
@@ -238,7 +245,7 @@ function tentarColocar(estado: EstadoMaxRects, u: PaleteUnidade): PaleteColocada
 }
 
 /** Empacotamento MaxRects (bom para faixas a ritmos diferentes / cargas mistas). */
-function empacotarMaxRects(caixas: CaixaInput[], unidades: PaleteUnidade[]): ResultadoPacking {
+function empacotarMaxRects(caixas: CaixaInput[], unidades: PaleteUnidade[], criterio: CriterioPosicao = "BSSF"): ResultadoPacking {
   const estados: EstadoMaxRects[] = caixas.map((caixa) => ({
     caixa,
     livres: [{ x: 0, y: 0, larg: caixa.larguraMm, comp: caixa.comprimentoMm }],
@@ -257,7 +264,7 @@ function empacotarMaxRects(caixas: CaixaInput[], unidades: PaleteUnidade[]): Res
     let aceita = false;
     for (const estado of estados) {
       if (orientacoesQueCabem(estado.caixa, unidade).length > 0) aceita = true;
-      colocada = tentarColocar(estado, unidade);
+      colocada = tentarColocar(estado, unidade, criterio);
       if (colocada) break;
     }
     if (colocada) colocados.push(colocada);
@@ -384,17 +391,63 @@ function empacotarPorFaixas(caixas: CaixaInput[], unidades: PaleteUnidade[]): Re
 }
 
 /**
+ * Orientação "por defeito" de uma palete em Automática: o LADO MAIOR AO TRAVÉS (a
+ * carregar a 2 por fila, ex.: 1200×800 com os 1200 de través), quando assim cabem pelo
+ * menos 2 lado a lado na largura da caixa. Paletes quadradas, ou em que só cabe 1 ao
+ * través, não têm preferência; orientações escolhidas pelo utilizador (COMPRIDO/TRAVES)
+ * nunca são alteradas. É só uma preferência: `empacotar` só a usa se não for preciso
+ * perder nenhuma palete.
+ */
+function orientacaoPorDefeito(caixa: CaixaInput, u: PaleteUnidade): "COMPRIDO" | "TRAVES" | null {
+  if (u.orientacao && u.orientacao !== "AUTO") return null;
+  if (u.comprimentoMm === u.larguraMm) return null;
+  const maior = Math.max(u.comprimentoMm, u.larguraMm);
+  if (Math.floor(caixa.larguraMm / maior) < 2) return null;
+  // TRAVES = rotacionada (larg = comprimentoMm); COMPRIDO = não rotacionada (larg = larguraMm).
+  return u.comprimentoMm >= u.larguraMm ? "TRAVES" : "COMPRIDO";
+}
+
+/**
  * Empacota as unidades nas caixas dadas, por ordem de chegada (`ordem`).
  * Caixas na ordem em que o overflow deve ser tentado (veículo, depois reboque).
  *
- * Corre os dois algoritmos (faixas + MaxRects) e devolve o que coloca mais
- * paletes — em empate, o de faixas (grelha mais regular). Cada algoritmo,
- * isoladamente, é estável a anexar unidades no fim (não reflui as já colocadas).
+ * Corre três arrumações (faixas, MaxRects por encaixe justo, MaxRects a encher pela
+ * frente), cada uma em duas "famílias": com as orientações como estão e com as paletes
+ * Automáticas atravessadas por defeito (ver `orientacaoPorDefeito`). Devolve:
+ *  1. o que coloca MAIS paletes (nunca se perde uma palete por preferência);
+ *  2. entre os que colocam o máximo, a família "atravessadas por defeito", se alguma o
+ *     conseguir (ex.: 1200×800 a 2 por fila);
+ *  3. dentro da família, a que gasta MENOS comprimento (sem buracos à frente);
+ *  4. em empate, a primeira da lista (faixas: grelha mais regular).
+ * Cada algoritmo, isoladamente, é estável a anexar unidades no fim (não reflui as já
+ * colocadas).
  */
 export function empacotar(caixas: CaixaInput[], unidades: PaleteUnidade[]): ResultadoPacking {
-  const porFaixas = empacotarPorFaixas(caixas, unidades);
-  const maxRects = empacotarMaxRects(caixas, unidades);
-  return maxRects.colocados.length > porFaixas.colocados.length ? maxRects : porFaixas;
+  const correr = (us: PaleteUnidade[]): ResultadoPacking[] => [
+    empacotarPorFaixas(caixas, us),
+    empacotarMaxRects(caixas, us, "BSSF"),
+    empacotarMaxRects(caixas, us, "FRENTE"),
+  ];
+  const comoEstao = correr(unidades);
+
+  let atravessadas: ResultadoPacking[] = [];
+  if (caixas.length > 0) {
+    let mudou = false;
+    const comDefeito = unidades.map((u) => {
+      const o = orientacaoPorDefeito(caixas[0], u);
+      if (!o) return u;
+      mudou = true;
+      return { ...u, orientacao: o };
+    });
+    if (mudou) atravessadas = correr(comDefeito);
+  }
+
+  const maximo = Math.max(...comoEstao.map((r) => r.colocados.length), ...atravessadas.map((r) => r.colocados.length));
+  const comMaximo = (rs: ResultadoPacking[]) => rs.filter((r) => r.colocados.length === maximo);
+  const preferidos = comMaximo(atravessadas).length > 0 ? comMaximo(atravessadas) : comMaximo(comoEstao);
+
+  const comprimentoGasto = (r: ResultadoPacking) => r.caixas.reduce((t, c) => t + c.comprimentoUsadoMm, 0);
+  return preferidos.reduce((melhor, c) => (comprimentoGasto(c) < comprimentoGasto(melhor) ? c : melhor));
 }
 
 /** Combinações (sem repetição, por ordem) de `k` elementos de `arr`. */

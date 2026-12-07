@@ -2,23 +2,10 @@ import React from "react";
 import { Document, Page, View, Text, Svg, Rect, Circle, Path, Line, G, StyleSheet } from "@react-pdf/renderer";
 import { CABINE, FRENTE_REBOQUE, ehCaixaReboque, transformFrente } from "@/lib/cabine-desenho";
 import { EMPRESA } from "@/lib/pdf/empresa";
+import { corDaLinhaDe, corTexto, dimensao } from "@/lib/planta-cores";
 import type { CarregamentoDetalhe } from "@/lib/carregamento-service";
 
 const fmtData = (d: Date | string) => new Date(d).toLocaleDateString("pt-PT");
-
-// Mesma paleta categórica do ecrã (components/CarregamentoFloorPlan.tsx) — o
-// PDF e o ecrã têm de mostrar a mesma cor para o mesmo cliente. Atribuída por
-// ordem de 1ª aparição, nunca reordenada por tamanho/frequência.
-const CORES_CATEGORICAS = [
-  "#2a78d6",
-  "#008300",
-  "#e87ba4",
-  "#eda100",
-  "#1baf7a",
-  "#eb6834",
-  "#4a3aa7",
-  "#e34948",
-];
 
 // Largura disponível numa página A4 paisagem (842pt) menos as margens da
 // página (36pt de cada lado) — as caixas (Svg) escalam a este limite mantendo
@@ -69,7 +56,7 @@ const styles = StyleSheet.create({
     borderBottomColor: "#edf2f7",
   },
   cOrdem: { width: "8%" },
-  cCliente: { width: "37%" },
+  cCliente: { width: "45%" },
   cTipo: { width: "30%" },
   cQtd: { width: "25%", textAlign: "right" },
   rodape: {
@@ -142,6 +129,21 @@ function DesenhoFrentePdf({ larguraMm, souReboque }: { larguraMm: number; souReb
   );
 }
 
+/** Parte um nome em até 2 linhas equilibradas (o SVG do react-pdf não faz quebra de linha); cada
+ * linha é cortada com "…" só se ainda assim não couber em `maxChars`. */
+function partirNome(nome: string, maxChars: number): string[] {
+  const cortar = (t: string) => (t.length > maxChars ? `${t.slice(0, Math.max(maxChars - 1, 1))}…` : t);
+  if (nome.length <= maxChars) return [nome];
+  const palavras = nome.split(" ");
+  let melhor: [string, string] | null = null;
+  for (let i = 1; i < palavras.length; i++) {
+    const a = palavras.slice(0, i).join(" ");
+    const b = palavras.slice(i).join(" ");
+    if (!melhor || Math.max(a.length, b.length) < Math.max(melhor[0].length, melhor[1].length)) melhor = [a, b];
+  }
+  return melhor ? [cortar(melhor[0]), cortar(melhor[1])] : [cortar(nome)];
+}
+
 /** Documento PDF da planta de carga de um Carregamento — para dar ao motorista
  * e a quem carrega o camião. Mesma leitura visual do ecrã
  * (components/CarregamentoFloorPlan.tsx), em papel. */
@@ -156,10 +158,32 @@ export function PlantaCargaDocument({ detalhe }: { detalhe: CarregamentoDetalhe 
       }
     }
   }
-  const corDoCliente = (clienteId: number) => {
-    const i = clientes.findIndex((c) => c.id === clienteId);
-    return CORES_CATEGORICAS[i % CORES_CATEGORICAS.length];
-  };
+  // Mesma lógica do ecrã (components/CarregamentoFloorPlan.tsx): cor do cliente, com um tom por
+  // tipo de palete e o nº de carga de cada palete (1 = a 1.ª a entrar).
+  const linhasPorCliente = new Map<number, number[]>();
+  const tipoDaLinha = new Map<number, string>();
+  for (const cx of detalhe.packing.caixas) {
+    for (const item of cx.itens) {
+      const ls = linhasPorCliente.get(item.clienteId) ?? [];
+      if (!ls.includes(item.tipoPaleteId)) ls.push(item.tipoPaleteId);
+      linhasPorCliente.set(item.clienteId, ls);
+      tipoDaLinha.set(item.tipoPaleteId, item.tipoPaleteNome);
+    }
+  }
+  const corDaLinha = (clienteId: number, tipoPaleteId: number) =>
+    corDaLinhaDe(
+      clientes.findIndex((c) => c.id === clienteId),
+      linhasPorCliente.get(clienteId)?.indexOf(tipoPaleteId) ?? 0,
+    );
+  const resumoLinhas: { cliente: string; tipo: string; quantidade: number }[] = [];
+  for (const p of detalhe.pedidos) {
+    const r = resumoLinhas.find((x) => x.cliente === p.clienteNome && x.tipo === p.tipoPaleteNome);
+    if (r) r.quantidade += p.quantidade;
+    else resumoLinhas.push({ cliente: p.clienteNome, tipo: p.tipoPaleteNome, quantidade: p.quantidade });
+  }
+  const numeroDe = new Map<object, number>();
+  let contador = 0;
+  for (const cx of detalhe.packing.caixas) for (const item of cx.itens) numeroDe.set(item, ++contador);
 
   return (
     <Document title={`Planta de carga — ${detalhe.veiculo.nome}`}>
@@ -211,8 +235,8 @@ export function PlantaCargaDocument({ detalhe }: { detalhe: CarregamentoDetalhe 
               <View style={styles.caixaHeader}>
                 <Text style={styles.caixaLabel}>{cx.caixa.label}</Text>
                 <Text style={styles.caixaMeta}>
-                  ◄ Frente ({souReboque ? "engate" : "cabine"}) — {Math.round(cx.comprimentoUsadoMm)} /{" "}
-                  {cx.caixa.comprimentoMm} mm — {pct}% ocupado — Portas ►
+                  Frente ({souReboque ? "engate" : "cabine"}) — {Math.round(cx.comprimentoUsadoMm)} /{" "}
+                  {cx.caixa.comprimentoMm} mm — {pct}% ocupado — Portas
                 </Text>
               </View>
               <Svg
@@ -237,10 +261,11 @@ export function PlantaCargaDocument({ detalhe }: { detalhe: CarregamentoDetalhe 
                     // Sem suporte a truncar com elipse/overflow no SVG do react-pdf —
                     // corta o nome à mão quando manifestamente não cabe na largura.
                     const maxChars = Math.max(Math.floor(item.comprimentoOcupado / (fontSize * 0.55)), 3);
-                    const nomeMostrado =
-                      item.clienteNome.length > maxChars
-                        ? `${item.clienteNome.slice(0, maxChars - 1)}…`
-                        : item.clienteNome;
+                    const linhasDoNome = partirNome(item.clienteNome, maxChars);
+                    const alturaLinha = fontSize * 1.2;
+                    const alturaBloco = linhasDoNome.length * alturaLinha + fontSize * 0.7 * 1.2;
+                    const topoBloco = item.x + item.larguraOcupada / 2 - alturaBloco / 2;
+                    const corDoTexto = corTexto(corDaLinha(item.clienteId, item.tipoPaleteId));
                     return (
                       <React.Fragment key={`${item.pedidoId}-${item.x}-${item.y}`}>
                         <Rect
@@ -249,45 +274,88 @@ export function PlantaCargaDocument({ detalhe }: { detalhe: CarregamentoDetalhe 
                           width={item.comprimentoOcupado}
                           height={item.larguraOcupada}
                           rx={rx}
-                          fill={corDoCliente(item.clienteId)}
+                          fill={corDaLinha(item.clienteId, item.tipoPaleteId)}
                           stroke="#fff"
                           strokeWidth={6}
                         />
+                        {linhasDoNome.map((linha, k) => (
+                          <Text
+                            key={k}
+                            x={item.y + item.comprimentoOcupado / 2}
+                            y={topoBloco + (k + 0.8) * alturaLinha}
+                            style={{ fontSize, fill: corDoTexto, fontWeight: 700, textAnchor: "middle" }}
+                          >
+                            {linha}
+                          </Text>
+                        ))}
                         <Text
                           x={item.y + item.comprimentoOcupado / 2}
-                          y={item.x + item.larguraOcupada / 2 + fontSize / 3}
-                          style={{ fontSize, fill: "#fff", fontWeight: 600, textAnchor: "middle" }}
+                          y={topoBloco + linhasDoNome.length * alturaLinha + fontSize * 0.7}
+                          style={{ fontSize: fontSize * 0.7, fill: corDoTexto, textAnchor: "middle" }}
                         >
-                          {nomeMostrado}
+                          {dimensao(item.tipoPaleteNome)}
+                        </Text>
+                        <Circle
+                          cx={item.y + Math.min(item.larguraOcupada, item.comprimentoOcupado) * 0.13 + 18}
+                          cy={item.x + Math.min(item.larguraOcupada, item.comprimentoOcupado) * 0.13 + 18}
+                          r={Math.min(item.larguraOcupada, item.comprimentoOcupado) * 0.11}
+                          fill="#ffffff"
+                          stroke="#1a202c"
+                          strokeWidth={3}
+                        />
+                        <Text
+                          x={item.y + Math.min(item.larguraOcupada, item.comprimentoOcupado) * 0.13 + 18}
+                          y={
+                            item.x +
+                            Math.min(item.larguraOcupada, item.comprimentoOcupado) * 0.13 +
+                            18 +
+                            Math.min(item.larguraOcupada, item.comprimentoOcupado) * 0.04
+                          }
+                          style={{
+                            fontSize: Math.min(item.larguraOcupada, item.comprimentoOcupado) * 0.12,
+                            fill: "#1a202c",
+                            fontWeight: 700,
+                            textAnchor: "middle",
+                          }}
+                        >
+                          {numeroDe.get(item)}
                         </Text>
                       </React.Fragment>
                     );
                   })}
               </Svg>
               <View style={styles.legenda}>
-                {clientes.map((c, i) => (
+                {clientes.map((c) => (
                   <View key={c.id} style={styles.legendaItem}>
-                    <View style={[styles.legendaSwatch, { backgroundColor: CORES_CATEGORICAS[i % CORES_CATEGORICAS.length] }]} />
-                    <Text style={styles.legendaTexto}>{c.nome}</Text>
+                    <Text style={[styles.legendaTexto, { fontWeight: 700 }]}>{c.nome}</Text>
+                    {(linhasPorCliente.get(c.id) ?? []).map((pid) => (
+                      <View key={pid} style={styles.legendaItem}>
+                        <View style={[styles.legendaSwatch, { backgroundColor: corDaLinha(c.id, pid) }]} />
+                        <Text style={styles.legendaTexto}>{dimensao(tipoDaLinha.get(pid) ?? "")}</Text>
+                      </View>
+                    ))}
                   </View>
                 ))}
               </View>
+              <Text style={[styles.legendaTexto, { color: "#6b7280", marginTop: 3 }]}>
+                O número no canto de cada palete é a ordem de carga (1 = a primeira a entrar, junto à cabine).
+              </Text>
             </View>
           );
         })}
 
         <View style={styles.th}>
-          <Text style={styles.cOrdem}>Ordem</Text>
           <Text style={styles.cCliente}>Cliente</Text>
           <Text style={styles.cTipo}>Tipo de palete</Text>
           <Text style={styles.cQtd}>Quantidade</Text>
         </View>
-        {detalhe.pedidos.map((p) => (
-          <View style={styles.td} key={p.id} wrap={false}>
-            <Text style={styles.cOrdem}>{p.ordem + 1}</Text>
-            <Text style={styles.cCliente}>{p.clienteNome}</Text>
-            <Text style={styles.cTipo}>{p.tipoPaleteNome}</Text>
-            <Text style={styles.cQtd}>{p.quantidade}</Text>
+        {/* Uma linha por cliente e tipo (somando as linhas de pedido): rodar paletes na planta divide
+            as linhas e a lista completa ficaria enorme. */}
+        {resumoLinhas.map((r) => (
+          <View style={styles.td} key={`${r.cliente}|${r.tipo}`} wrap={false}>
+            <Text style={styles.cCliente}>{r.cliente}</Text>
+            <Text style={styles.cTipo}>{dimensao(r.tipo)}</Text>
+            <Text style={styles.cQtd}>{r.quantidade}</Text>
           </View>
         ))}
 

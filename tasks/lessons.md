@@ -44,6 +44,54 @@ Formato: [data] | o que correu mal | regra para evitar
   só locais (não comitar relatórios de análise); pedir autorização antes de
   publicar qualquer ficheiro com dados reais.
 
+- [2026-12-05] | Eu tinha dado tons por LINHA de pedido (e uma tabela com todas as linhas) à
+  planta de carga. O Ricardo mostrou a carga real: rodar uma palete na planta divide a
+  linha (qtd 1), por isso um cliente com 10 paletes passa a ter 10 linhas — a lista ficava
+  enorme e os tons variavam de palete para palete. | Qualquer vista que dependa de "linhas
+  de pedido" tem de agregar por (cliente, tipo de palete): resumo curto por cliente, tons
+  por tipo, tabela do PDF com totais; a lista completa fica escondida ("Editar linhas").
+  Antes de desenhar uma vista nova sobre estas linhas, testar com 10 linhas de qtd 1.
+- [2026-12-05] | Não havia como VER os PDFs gerados (sem pdftoppm; o visor do Edge em modo
+  sem janela sai em branco), por isso só se conferia o texto. Resolveu-se com um
+  visualizador de bolso: `pdfjs-dist@4` + `@napi-rs/canvas` numa pasta temporária (definir
+  `globalThis.Path2D/DOMMatrix/ImageData` do canvas e `standardFontDataUrl` para
+  `node_modules/pdfjs-dist/standard_fonts/`, senão o texto não aparece). Assim apanharam-se
+  2 defeitos antigos do PDF (setas ◄ ► que o Helvetica não tem; "Ordem" a começar em 2). |
+  Para validar um PDF novo, desenhá-lo em PNG e olhar; nunca dar um PDF por bom só pelo texto.
+
+- [2026-12-05] | Planta de carga com buraco à frente (carga real AO-33-PJ, bolsa livre
+  de 1380×900 junto à cabine, 6400 mm gastos). Causa: `empacotar` corria 2 algoritmos
+  (faixas e MaxRects) e, em EMPATE no nº de paletes, ficava sempre com o das faixas,
+  mesmo gastando mais comprimento; a palete que cabia na bolsa foi parar ao fundo. Só
+  se percebeu reproduzindo a carga com os dados reais (só leitura) e vendo o mapa
+  ASCII da arrumação. | Ao mexer no motor de arrumação: (1) reproduzir primeiro o caso
+  do utilizador com os dados reais; (2) comparar motor ANTIGO e NOVO sobre TODAS as rotas
+  e cargas reais (guardar o módulo antigo num ficheiro temporário e correr a mesma
+  análise 2×; métricas: paletes colocadas, "cabe tudo?", comprimento gasto, área livre)
+  — exigir 0 pioras antes de publicar; (3) o critério de escolha entre candidatos é:
+  mais paletes > preferência por defeito > menos comprimento > ordem fixa.
+- [2026-12-05] | A regra nova "1200×800 a 2 por fila por defeito" partiu o teste de
+  estabilidade (acrescentar um cliente no fim não mexia nas paletes já arrumadas). Em
+  vez de o apagar ou de abdicar da salvaguarda "nunca perder uma palete por
+  preferência", li o teste, reproduzi o cenário (com o cliente C a carga aperta e o
+  motor tem de passar de 2 para 3 por fila) e reescrevi-o em dois: a garantia
+  append-only continua a valer quando o cliente novo cabe sem reorientar; quando aperta,
+  nunca se perde uma palete mas as já colocadas podem reorientar-se. | Um teste de
+  invariante que falha depois de uma mudança intencional não se apaga nem se
+  "ajusta até passar": perceber a razão, decidir o que continua verdadeiro, escrever
+  isso (um teste que ainda discrimina) e dizer ao utilizador o que mudou.
+- [2026-12-05] | Escrevi um teste com premissa aritmética errada ("20 paletes
+  1200×800 cabem numa caixa 7500×2480": precisam de 19,2 m² e a caixa tem 18,6 m²; o
+  máximo é 18). Apanhado porque o teste falhava com o motor ANTIGO e com o NOVO. | Antes
+  de escrever um teste de capacidade, fazer a conta da área/filas; e confirmar que o
+  teste novo FALHA com o código antigo (troca temporária do ficheiro) — se falha nos dois,
+  o erro é do teste.
+- [2026-12-05] | O motor de paletes existe em 2 cópias (site e app Motorista) que têm de
+  ficar idênticas. | Ao alterar `lib/calc/paletePacking.ts`: backup da cópia Android
+  (`_backup_pre_<assunto>/`), copiar o ficheiro, `npm run build` na app Android e avisar
+  que só o próximo APK traz o motor novo (até lá os avisos "sem espaço" da app e do site
+  podem divergir).
+
 - [2026-10-01] | Pedi uma auditoria completa (agente Explore) comparando a
   app Android com o site, depois das correções pontuais de hoje
   (calculadora, preço combustível, editor completo, ícone de portagens).
@@ -1517,3 +1565,14 @@ Formato: [data] | o que correu mal | regra para evitar
   principais (escritório e motorista) num browser real a recolher
   violações/exceções, em modo produção; e em elementos SVG `<title>` usar
   sempre UMA string (template literal), nunca vários filhos.
+- [2026-12-05] | O Ricardo temia que descarregar numa paragem o que se recolheu antes não fosse
+  abatido (A descarrega e recolhe p/ B; B descarrega e recolhe p/ C; C descarrega o fim). Reproduzido: sem
+  `faturarCliente` o motor dava 30/32/28 paletes a bordo em vez de 10/12/8 (a recolha contava como carga
+  inicial E a descarga seguinte contava outra vez). O formulário do motorista nem tem "Faturar a" (é o
+  escritório que o põe). | Em `estadosDaRota` há agora uma conta corrente por tipo de palete, dentro de cada
+  segmento (VAZIO corta): cada paragem DESCARREGA primeiro (gasta recolhas anteriores, mais antigas
+  primeiro) e só depois recolhe; só o que sobra é carga inicial. O `faturarCliente` continua a mandar.
+  Pressuposto assumido: carga inicial mínima (se for do mesmo tipo que uma recolha posterior, subestima).
+  Validado em 70 rotas reais: 8 mudam, todas para baixo e todas coerentes com o que se passou. Peso em
+  trânsito (perRoute) NÃO foi alterado — mexe em consumo/custo, precisa de decisão e comparação própria.
+  Copiar `cargaRota.ts` para a app Motorista Android quando se gerar o próximo APK.

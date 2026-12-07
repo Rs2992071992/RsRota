@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   verificarEspacoCarga,
+  ocupacaoPorParagem,
   gerarPlantaCargaRota,
   gerarPlantaCargaPorTroco,
   linhasCargaParagem,
@@ -79,15 +80,43 @@ describe("verificarEspacoCarga — simulação da ocupação ao longo da rota", 
     expect(r.totalPaletes).toBe(10); // nunca houve 20 a bordo
   });
 
-  it("entrega + recolha sobrepostas: o pico é um estado misto", () => {
-    // ordem por km: entrega7@0, recolha7@50, entrega7@100
+  it("entrega + recolha sobrepostas: pico misto quando a descarga seguinte é de OUTRO tipo de palete", () => {
+    // ordem por km: entrega7@0 (1300×1100), recolha7@50 (1300×1100), entrega de 7 de 1200×800 @100
+    const outroTipo: ParagemCarga = {
+      entregues: [{ tipoPaleteId: 2, comprimentoMm: 1200, larguraMm: 800, nPaletes: 7, clienteNome: "E2" }],
+      recolhidas: [],
+      tipoVeiculo: "CAMIAO",
+      kmInicial: 100,
+    };
+    const r = verificarEspacoCarga([CAMIAO], null, [entrega(7, 0), recolha(7, 50), outroTipo]);
+    // Depois da recolha: as 7 de 1200×800 (ainda por descarregar) + as 7 recolhidas = 14 a bordo.
+    expect(r.totalPaletes).toBe(14);
+  });
+
+  it("conta corrente: a descarga seguinte do MESMO tipo gasta o que foi recolhido (não conta a dobra)", () => {
+    // entrega7@0, recolha7@50, entrega7@100: as 7 do fim são as que se recolheram em @50.
     const r = verificarEspacoCarga([CAMIAO], null, [entrega(7, 0), recolha(7, 50), entrega(7, 100)]);
-    // estado após a recolha: entrega7@100 (ainda a bordo) + recolha7@50 = 14
-    // paletes a bordo ao mesmo tempo — mais do que cabem no camião (a melhor
-    // arrumação, rodando paletes, leva 12 de 1300×1100).
-    expect(r.cabemTodas).toBe(false);
-    expect(r.totalPaletes).toBe(14); // pico misto, não a soma (21) nem 7
-    expect(r.semEspaco).toBeGreaterThan(0);
+    expect(r.totalPaletes).toBe(7);
+    expect(r.cabemTodas).toBe(true);
+  });
+
+  it("A → B → C sem faturarCliente: descarrega e recolhe em A e B, o fim em C (conta corrente)", () => {
+    const L = (n: number) => [{ tipoPaleteId: 1, comprimentoMm: 1200, larguraMm: 800, nPaletes: n }];
+    const grande = { id: "v", label: "v", comprimentoMm: 100000, larguraMm: 2480 };
+    const rota: ParagemCarga[] = [
+      { id: 1, cliente: "A", entregues: L(10), recolhidas: L(12), tipoVeiculo: "CAMIAO", kmInicial: 0 },
+      { id: 2, cliente: "B", entregues: L(12), recolhidas: L(8), tipoVeiculo: "CAMIAO", kmInicial: 100 },
+      { id: 3, cliente: "C", entregues: L(8), recolhidas: [], tipoVeiculo: "CAMIAO", kmInicial: 200 },
+    ];
+    const oc = ocupacaoPorParagem([grande], null, rota);
+    const emPaletes = (id: number) => Math.round((((oc.get(id) ?? 0) / 100) * (100000 * 2480)) / (1200 * 800));
+    // A bordo ao CHEGAR a cada paragem: 10, 12 e 8 (antes: 30, 32 e 28).
+    expect([1, 2, 3].map(emPaletes)).toEqual([10, 12, 8]);
+  });
+
+  it("conta corrente: uma paragem não gasta a sua própria recolha (descarrega primeiro, recolhe depois)", () => {
+    // A mista descarrega 6 que já vinham; as 6 que recolhe saem na paragem seguinte (não a dobrar).
+    expect(verificarEspacoCarga([CAMIAO], null, [mista(6, 6, 0), mista(6, 0, 50)]).totalPaletes).toBe(6);
   });
 
   it("VAZIO corta em segmentos que nunca coexistem", () => {
@@ -183,11 +212,9 @@ describe("verificarEspacoCarga — simulação da ocupação ao longo da rota", 
       expect(r.totalPaletes).toBe(16); // pico real: as 8 entregas da ida, todas a bordo
     });
 
-    it("sem faturarCliente (recolha comum): fica presa ao seu próprio segmento — comportamento de sempre", () => {
-      // Mesmo cenário, mas a recolha da ida NÃO tem faturarCliente -> não é
-      // uma "linha", fica a bordo até ao fim do SEU segmento (sem VAZIO,
-      // é o mesmo segmento da entrega final -> ainda conta a dobra, como
-      // sempre contou; a correção só se aplica quando há faturarCliente).
+    it("sem faturarCliente (recolha comum): a descarga final do mesmo tipo gasta o que se recolheu (conta corrente)", () => {
+      // Mesmo cenário, mas a recolha da ida NÃO tem faturarCliente -> não é uma "linha". Antes
+      // contava a dobra; agora a entrega final de 2 gasta as 2 recolhidas e só resta a carga inicial.
       const semLinha: ParagemCarga = {
         entregues: [],
         recolhidas: [{ ...P1300, nPaletes: 2, clienteNome: "Fornecedor" }],
@@ -199,10 +226,8 @@ describe("verificarEspacoCarga — simulação da ocupação ao longo da rota", 
         REBOQUE2,
         [entrega(10, 0), semLinha, entregaCliente(2, 800, "Cliente X")],
       );
-      // entrega10 (índice0) + entregaCliente2 (índice2) contam-se ambas desde
-      // o início do segmento (comportamento herdado, não é o que este teste
-      // corrige) -> pico >= 12, mesmo sem nada de novo ter sido apanhado.
-      expect(r.totalPaletes).toBeGreaterThanOrEqual(12);
+      // 10 desde o início; as 2 recolhidas entram e as 2 da entrega final são essas mesmas.
+      expect(r.totalPaletes).toBe(10);
     });
 
     it("VAZIO entre a recolha e a entrega: a carga da linha atravessa, o resto continua a cortar", () => {
@@ -621,5 +646,16 @@ describe("gerarPlantaCargaPorTroco — planta separada por Ida/Volta", () => {
     // é o comportamento correto.
     expect(r.ida!.colocados).toHaveLength(4);
     expect(r.volta!.colocados).toHaveLength(4);
+  });
+});
+
+describe("conta corrente — emparelha pela dimensão", () => {
+  it("paragens já gravadas sem tipoPaleteId (registo ao vivo) abatem na mesma", () => {
+    const L = (id: number) => [{ tipoPaleteId: id, comprimentoMm: 1300, larguraMm: 1100, nPaletes: 7 }];
+    const r = verificarEspacoCarga([CAMIAO], null, [
+      { entregues: [], recolhidas: L(0), tipoVeiculo: "CAMIAO", kmInicial: 0 },
+      { entregues: L(1), recolhidas: [], tipoVeiculo: "CAMIAO", kmInicial: 50 },
+    ]);
+    expect(r.totalPaletes).toBe(7);
   });
 });

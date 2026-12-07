@@ -1,23 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { CaixaResultado } from "@/lib/calc/paletePacking";
+import type { CaixaResultado, PaleteColocada } from "@/lib/calc/paletePacking";
 import { CABINE, FRENTE_REBOQUE, ehCaixaReboque, transformFrente } from "@/lib/cabine-desenho";
-
-// Paleta categórica fixa (8 cores) — atribuída por ordem de 1ª aparição do
-// cliente no carregamento (nunca reordenada por tamanho/frequência). Nunca
-// depende só da cor: cada retângulo tem texto + legenda, para acessibilidade
-// e para não ambiguar quando há mais de 8 clientes na mesma carga.
-const CORES_CATEGORICAS = [
-  "#2a78d6",
-  "#008300",
-  "#e87ba4",
-  "#eda100",
-  "#1baf7a",
-  "#eb6834",
-  "#4a3aa7",
-  "#e34948",
-];
+import { CORES_CATEGORICAS, VARIACOES_LINHA, corTexto, dimensao, variar } from "@/lib/planta-cores";
 
 /** Cantos arredondados dos paletes — proporcional ao tamanho, com limite para não
  * distorcer paletes pequenas/estreitas. */
@@ -183,6 +169,25 @@ export default function CarregamentoFloorPlan({
     const i = clientes.findIndex((c) => c.id === clienteId);
     return CORES_CATEGORICAS[i % CORES_CATEGORICAS.length];
   };
+  // Tipos de palete de cada cliente, por ordem de 1.ª aparição — dão o tom (não depende de quantas linhas)
+  const linhasPorCliente = new Map<number, number[]>();
+  const tipoDaLinha = new Map<number, string>();
+  for (const cx of caixas) {
+    for (const item of cx.itens) {
+      const ls = linhasPorCliente.get(item.clienteId) ?? [];
+      if (!ls.includes(item.tipoPaleteId)) ls.push(item.tipoPaleteId);
+      linhasPorCliente.set(item.clienteId, ls);
+      tipoDaLinha.set(item.tipoPaleteId, item.tipoPaleteNome);
+    }
+  }
+  const corDaLinha = (clienteId: number, tipoPaleteId: number) => {
+    const i = linhasPorCliente.get(clienteId)?.indexOf(tipoPaleteId) ?? 0;
+    return variar(corDoCliente(clienteId), VARIACOES_LINHA[Math.max(i, 0) % VARIACOES_LINHA.length]);
+  };
+  // Nº de carga de cada palete (1 = a primeira a entrar, junto à cabine), seguido entre caixas.
+  const numeroDe = new Map<PaleteColocada, number>();
+  let contador = 0;
+  for (const cx of caixas) for (const item of cx.itens) numeroDe.set(item, ++contador);
 
   if (caixas.length === 0) {
     return (
@@ -225,9 +230,10 @@ export default function CarregamentoFloorPlan({
               <span>◄ Frente ({souReboque ? "engate" : "cabine"})</span>
               <span>Portas ►</span>
             </div>
+            <div className="overflow-x-auto">
             <svg
               viewBox={`${-frenteMm} 0 ${cx.caixa.comprimentoMm + frenteMm} ${cx.caixa.larguraMm}`}
-              className="w-full rounded-xl border border-gray-200 bg-gray-50 shadow-sm"
+              className="w-full min-w-[680px] rounded-xl border border-gray-200 bg-gray-50 shadow-sm sm:min-w-0"
               style={{
                 maxHeight: 260,
                 userSelect: arrastavel ? "none" : undefined,
@@ -267,7 +273,7 @@ export default function CarregamentoFloorPlan({
                       width={item.comprimentoOcupado}
                       height={item.larguraOcupada}
                       rx={rx}
-                      fill={corDoCliente(item.clienteId)}
+                      fill={corDaLinha(item.clienteId, item.tipoPaleteId)}
                       stroke={realce ? "#111" : "#fff"}
                       strokeWidth={realce ? 14 : 6}
                       style={{
@@ -297,7 +303,7 @@ export default function CarregamentoFloorPlan({
                       }
                     >
                       {/* Um só texto: o React 19 não aceita vários filhos em <title> (dava erro de hidratação #418). */}
-                      <title>{`${item.clienteNome} — ${item.tipoPaleteNome}${arrastavel ? " (arrasta para reposicionar)" : ""}`}</title>
+                      <title>{`${numeroDe.get(item)}.º a entrar — ${item.clienteNome} — ${item.tipoPaleteNome}${item.rotacionado ? " (atravessada)" : " (ao comprido)"}${arrastavel ? " — arrasta para reposicionar" : ""}`}</title>
                     </rect>
                     <foreignObject
                       x={item.y}
@@ -319,27 +325,66 @@ export default function CarregamentoFloorPlan({
                           boxSizing: "border-box",
                         }}
                       >
-                        <span
-                          style={{
-                            color: "#fff",
-                            fontWeight: 600,
-                            fontFamily: "inherit",
-                            fontSize: Math.max(
-                              Math.min(item.larguraOcupada, item.comprimentoOcupado) / 7,
-                              20,
-                            ),
-                            lineHeight: 1.15,
-                            textAlign: "center",
-                            whiteSpace: "nowrap",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                            textShadow: "0 1px 3px rgba(0,0,0,.35)",
-                          }}
-                        >
-                          {item.clienteNome}
-                        </span>
+                        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", maxWidth: "100%" }}>
+                          <span
+                            style={{
+                              color: corTexto(corDaLinha(item.clienteId, item.tipoPaleteId)),
+                              fontWeight: 700,
+                              fontFamily: "inherit",
+                              fontSize: Math.max(Math.min(item.larguraOcupada, item.comprimentoOcupado) / 8, 20),
+                              lineHeight: 1.1,
+                              textAlign: "center",
+                              display: "-webkit-box",
+                              WebkitLineClamp: 2,
+                              WebkitBoxOrient: "vertical",
+                              overflow: "hidden",
+                              overflowWrap: "anywhere",
+                              textShadow:
+                                corTexto(corDaLinha(item.clienteId, item.tipoPaleteId)) === "#ffffff"
+                                  ? "0 1px 3px rgba(0,0,0,.35)"
+                                  : undefined,
+                            }}
+                          >
+                            {item.clienteNome}
+                          </span>
+                          <span
+                            style={{
+                              color: corTexto(corDaLinha(item.clienteId, item.tipoPaleteId)),
+                              opacity: 0.85,
+                              fontWeight: 500,
+                              fontFamily: "inherit",
+                              fontSize: Math.max(Math.min(item.larguraOcupada, item.comprimentoOcupado) / 11, 16),
+                              marginTop: 6,
+                              whiteSpace: "nowrap",
+                            }}
+                          >
+                            {dimensao(item.tipoPaleteNome)}
+                          </span>
+                        </div>
                       </div>
                     </foreignObject>
+                    {(() => {
+                      const raio = Math.min(item.larguraOcupada, item.comprimentoOcupado) * 0.1;
+                      const cx0 = item.y + raio + 22;
+                      const cy0 = item.x + raio + 22;
+                      return (
+                        <g style={{ pointerEvents: "none" }}>
+                          <circle cx={cx0} cy={cy0} r={raio} fill="rgba(255,255,255,.93)" stroke="rgba(0,0,0,.18)" strokeWidth={3} />
+                          <text
+                            x={cx0}
+                            y={cy0}
+                            textAnchor="middle"
+                            dominantBaseline="central"
+                            fontSize={raio * 1.05}
+                            fontWeight={700}
+                            fill="#1a202c"
+                            style={{ fontFamily: "inherit" }}
+                          >
+                            {numeroDe.get(item)}
+                          </text>
+                        </g>
+                      );
+                    })()}
                     {onRodarPalete && !aArrastar && (
                       <foreignObject
                         x={item.y + item.comprimentoOcupado - btn - 24}
@@ -381,24 +426,36 @@ export default function CarregamentoFloorPlan({
                 );
               })}
             </svg>
+            </div>
           </div>
         );
       })}
 
       {clientes.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {clientes.map((c, i) => (
-            <span
-              key={c.id}
-              className="flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-600 shadow-sm"
-            >
-              <span
-                className="inline-block h-2.5 w-2.5 rounded-full"
-                style={{ background: CORES_CATEGORICAS[i % CORES_CATEGORICAS.length] }}
-              />
-              {c.nome}
-            </span>
-          ))}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap gap-2">
+            {clientes.map((c) => {
+              const linhas = linhasPorCliente.get(c.id) ?? [];
+              return (
+                <span
+                  key={c.id}
+                  className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full border border-gray-200 bg-white px-2.5 py-1 text-xs text-gray-600 shadow-sm"
+                >
+                  <span className="font-medium text-gray-700">{c.nome}</span>
+                  {linhas.map((pid) => (
+                    <span key={pid} className="flex items-center gap-1">
+                      <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: corDaLinha(c.id, pid) }} />
+                      {dimensao(tipoDaLinha.get(pid) ?? "")}
+                    </span>
+                  ))}
+                </span>
+              );
+            })}
+          </div>
+          <p className="text-xs text-gray-400">
+            O número no canto de cada palete é a ordem de carga (1 = a primeira a entrar, junto à cabine). Tons
+            diferentes do mesmo cliente = tipos de palete diferentes.
+          </p>
         </div>
       )}
     </div>

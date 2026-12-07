@@ -99,8 +99,10 @@ export default function CarregamentoDetalheEditor({
   // criado agora mesmo, sem esperar pelo router.refresh().
   const [clientesLocal, setClientesLocal] = useState<ClienteOpcao[]>(clientes);
   const [clienteNome, setClienteNome] = useState(clientesLocal[0]?.nome ?? "");
-  const [tipoPaleteId, setTipoPaleteId] = useState<number | "">(tiposPaleteAtivos[0]?.id ?? "");
-  const [quantidade, setQuantidade] = useState(1);
+  // Várias linhas (tipo + quantidade) para o MESMO cliente, adicionadas de uma vez.
+  const [linhasNovas, setLinhasNovas] = useState<{ tipoPaleteId: number | ""; quantidade: number | "" }[]>([
+    { tipoPaleteId: tiposPaleteAtivos[0]?.id ?? "", quantidade: 1 },
+  ]);
   const [reboqueEscolhido, setReboqueEscolhido] = useState<number | "">("");
   const [aGuardar, setAGuardar] = useState(false);
   const [erro, setErro] = useState("");
@@ -120,6 +122,24 @@ export default function CarregamentoDetalheEditor({
   const clienteExistente = sugestoesNomes.some(
     (n) => n.toLowerCase() === clienteNome.trim().toLowerCase(),
   );
+
+  const totalNovas = linhasNovas.reduce((t, l) => t + (typeof l.quantidade === "number" && l.quantidade > 0 ? l.quantidade : 0), 0);
+  const mudarLinhaNova = (i: number, parcial: Partial<{ tipoPaleteId: number | ""; quantidade: number | "" }>) =>
+    setLinhasNovas((ls) => ls.map((l, k) => (k === i ? { ...l, ...parcial } : l)));
+
+  // Resumo por cliente (somando as linhas): rodar paletes na planta divide as linhas e a lista
+  // completa fica enorme — o dia a dia faz-se na planta, a lista fica escondida em "Editar linhas".
+  const resumoClientes: { cliente: string; tipos: { nome: string; quantidade: number }[] }[] = [];
+  for (const p of detalhe.pedidos) {
+    let c = resumoClientes.find((x) => x.cliente === p.clienteNome);
+    if (!c) {
+      c = { cliente: p.clienteNome, tipos: [] };
+      resumoClientes.push(c);
+    }
+    const t = c.tipos.find((x) => x.nome === p.tipoPaleteNome);
+    if (t) t.quantidade += p.quantidade;
+    else c.tipos.push({ nome: p.tipoPaleteNome, quantidade: p.quantidade });
+  }
 
   const naoColocadosAgrupados = agruparNaoColocados(detalhe.packing.naoColocados);
   const reboquesParaAnexar = reboquesAtivos.filter((r) => r.id !== detalhe.reboque?.id);
@@ -189,8 +209,16 @@ export default function CarregamentoDetalheEditor({
   async function adicionarPedido() {
     setErro("");
     const nome = clienteNome.trim();
-    if (!nome || !tipoPaleteId || quantidade <= 0) {
-      setErro("Escolha o cliente, o tipo de palete e uma quantidade válida.");
+    const linhasValidas = linhasNovas.filter(
+      (l): l is { tipoPaleteId: number; quantidade: number } =>
+        typeof l.tipoPaleteId === "number" && typeof l.quantidade === "number" && l.quantidade > 0,
+    );
+    if (!nome || linhasValidas.length === 0) {
+      setErro("Escolha o cliente e indique pelo menos um tipo de palete com uma quantidade válida.");
+      return;
+    }
+    if (linhasValidas.length < linhasNovas.length) {
+      setErro("Há linhas sem tipo de palete ou sem quantidade — preencha-as ou remova-as (✕).");
       return;
     }
     setAGuardar(true);
@@ -201,7 +229,7 @@ export default function CarregamentoDetalheEditor({
       const res = await fetch(`/api/carregamentos/${detalhe.id}/pedidos`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clienteId, tipoPaleteId, quantidade }),
+        body: JSON.stringify({ clienteId, linhas: linhasValidas }),
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
@@ -209,7 +237,7 @@ export default function CarregamentoDetalheEditor({
         return;
       }
       setClienteNome("");
-      setQuantidade(1);
+      setLinhasNovas([{ tipoPaleteId: tiposPaleteAtivos[0]?.id ?? "", quantidade: 1 }]);
       setSimulacao(null);
       // Reaproveita a arrumação mais compacta a cada palete nova, em vez de
       // esperar por um clique manual em "Otimizar disposição" — melhor esforço,
@@ -492,246 +520,6 @@ export default function CarregamentoDetalheEditor({
 
       {erro && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{erro}</p>}
 
-      {/* Reboque */}
-      <div className="card">
-        <h3 className="mb-2 font-semibold">Reboque</h3>
-        {detalhe.reboque ? (
-          <div className="flex items-center justify-between">
-            <p className="text-sm">
-              <span className="font-bold">{detalhe.reboque.nome}</span> — {detalhe.reboque.comprimentoMm} ×{" "}
-              {detalhe.reboque.larguraMm} mm
-            </p>
-            <button onClick={() => anexarReboque(null)} className="text-sm text-red-500 hover:text-red-700">
-              Remover
-            </button>
-          </div>
-        ) : (
-          <p className="text-sm text-gray-500">Sem reboque anexado a este carregamento.</p>
-        )}
-
-        {reboquesParaAnexar.length > 0 && (
-          <div className="mt-3 flex items-center gap-2">
-            <select
-              className="input"
-              value={reboqueEscolhido}
-              onChange={(e) => setReboqueEscolhido(e.target.value ? Number(e.target.value) : "")}
-            >
-              <option value="">
-                {detalhe.reboque ? "Trocar por…" : "Escolher reboque…"}
-              </option>
-              {reboquesParaAnexar.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.nome} ({r.comprimentoMm}×{r.larguraMm}mm)
-                </option>
-              ))}
-            </select>
-            <button
-              onClick={() => reboqueEscolhido && anexarReboque(reboqueEscolhido)}
-              disabled={!reboqueEscolhido}
-              className="btn-secondary whitespace-nowrap text-sm"
-            >
-              Anexar
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* Sugestão de reboque quando há paletes sem espaço */}
-      {detalhe.sugestoesReboque && detalhe.sugestoesReboque.length > 0 && (
-        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
-          <p className="mb-2 text-sm font-semibold text-amber-800">
-            Há paletes sem espaço — sugestão de reboque:
-          </p>
-          <div className="flex flex-wrap gap-2">
-            {detalhe.sugestoesReboque.map((s) => (
-              <button
-                key={s.id}
-                onClick={() => anexarReboque(s.id)}
-                className="btn-secondary text-sm"
-              >
-                Anexar {s.nome} ({s.comprimentoMm}×{s.larguraMm}mm
-                {s.caberiamTodos ? " — resolve tudo" : ` — cabem ${s.quantosCabemDosEmFalta}`})
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Adicionar pedido */}
-      <div className="card">
-        <h3 className="mb-3 font-semibold">Adicionar pedido</h3>
-        {tiposPaleteAtivos.length === 0 ? (
-          <p className="text-sm text-gray-500">
-            É preciso ter pelo menos um tipo de palete ativo (em Parâmetros) para adicionar pedidos.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-            <div className="sm:col-span-2">
-              <label className="label">Cliente</label>
-              <div className="flex gap-2">
-                <input
-                  className="input"
-                  list="clientes-sugestoes"
-                  placeholder="Nome do cliente"
-                  value={clienteNome}
-                  onChange={(e) => setClienteNome(e.target.value)}
-                />
-                {clienteExistente && !aRenomearCliente && (
-                  <button
-                    onClick={() => {
-                      setNovoNomeCliente(clienteNome.trim());
-                      setARenomearCliente(true);
-                    }}
-                    title="Editar nome deste cliente"
-                    className="btn-secondary whitespace-nowrap text-sm"
-                  >
-                    ✎ Editar nome
-                  </button>
-                )}
-              </div>
-              <datalist id="clientes-sugestoes">
-                {sugestoesNomes.map((nome) => (
-                  <option key={nome} value={nome} />
-                ))}
-              </datalist>
-              {aRenomearCliente ? (
-                <div className="mt-2 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2">
-                  <span className="whitespace-nowrap text-xs text-amber-800">
-                    Renomear &quot;{clienteNome.trim()}&quot; para:
-                  </span>
-                  <input
-                    className="input"
-                    value={novoNomeCliente}
-                    onChange={(e) => setNovoNomeCliente(e.target.value)}
-                  />
-                  <button
-                    onClick={renomearCliente}
-                    disabled={aGuardarNome}
-                    className="btn-secondary whitespace-nowrap text-sm"
-                  >
-                    {aGuardarNome ? "A guardar…" : "Guardar"}
-                  </button>
-                  <button
-                    onClick={() => {
-                      setARenomearCliente(false);
-                      setNovoNomeCliente("");
-                    }}
-                    className="whitespace-nowrap text-sm text-gray-400 hover:text-gray-700"
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              ) : (
-                <p className="mt-1 text-xs text-gray-400">
-                  Sugere nomes já usados em Clientes/Rotas/Orçamentos — se escrever um nome novo, cria a
-                  ficha automaticamente. Atualiza também rotas e orçamentos antigos com esse nome.
-                </p>
-              )}
-            </div>
-            <div>
-              <label className="label">Tipo de palete</label>
-              <select
-                className="input"
-                value={tipoPaleteId}
-                onChange={(e) => setTipoPaleteId(Number(e.target.value))}
-              >
-                {tiposPaleteAtivos.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.nome}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label className="label">Quantidade</label>
-              <input
-                type="number"
-                min={1}
-                className="input"
-                value={quantidade}
-                onChange={(e) => setQuantidade(Number(e.target.value))}
-              />
-            </div>
-            <div className="flex items-end">
-              <button onClick={adicionarPedido} disabled={aGuardar} className="btn w-full">
-                {aGuardar ? "A adicionar…" : "+ Adicionar"}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Pedidos */}
-      <div className="card">
-        <h3 className="mb-1 font-semibold">Pedidos</h3>
-        {detalhe.pedidos.length === 0 ? (
-          <p className="text-sm text-gray-500">Ainda não há pedidos neste carregamento.</p>
-        ) : (
-          <>
-            <p className="mb-3 text-xs text-gray-400">
-              A ordem de carga (nº) define-se arrastando as paletes na planta abaixo. Cada linha é um
-              cliente + tipo de palete.
-            </p>
-            <div className="scroll-fade-x overflow-x-auto">
-              <table className="min-w-full text-sm">
-                <thead>
-                  <tr>
-                    <th className="th">Nº</th>
-                    <th className="th">Cliente</th>
-                    <th className="th">Tipo de palete</th>
-                    <th className="th">Qtd.</th>
-                    <th className="th">Orientação</th>
-                    <th className="th" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-100">
-                  {detalhe.pedidos.map((p, i) => (
-                    <tr key={p.id}>
-                      <td className="td text-gray-400">{i + 1}</td>
-                      <td className="td font-medium">{p.clienteNome}</td>
-                      <td className="td">{p.tipoPaleteNome}</td>
-                      <td className="td">{p.quantidade}</td>
-                      <td className="td">
-                        <select
-                          className="input py-1 text-xs"
-                          value={p.orientacao}
-                          onChange={(e) =>
-                            rodarPedido(p.id, e.target.value as "AUTO" | "COMPRIDO" | "TRAVES")
-                          }
-                        >
-                          <option value="AUTO">Automática</option>
-                          <option value="COMPRIDO">Ao comprido ↕</option>
-                          <option value="TRAVES">Ao través ↔</option>
-                        </select>
-                      </td>
-                      <td className="td">
-                        <div className="flex items-center gap-2">
-                          {p.quantidade >= 2 && (
-                            <button
-                              onClick={() => dividirPedido(p.id, p.quantidade)}
-                              title="Dividir esta linha (para dar orientações diferentes)"
-                              className="text-xs text-gray-500 hover:text-gray-800"
-                            >
-                              ✂ dividir
-                            </button>
-                          )}
-                          <button
-                            onClick={() => removerPedido(p.id)}
-                            className="text-red-500 hover:text-red-700"
-                          >
-                            ✕
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </div>
-
       {/* Planta de carga */}
       <div className="card">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
@@ -806,10 +594,31 @@ export default function CarregamentoDetalheEditor({
         />
         <p className="mt-2 text-xs text-gray-400">
           Arrasta uma palete para a colocar noutro ponto da carga — as restantes reajustam-se
-          sozinhas. O ↻ em cada palete roda só essa palete. A coluna &quot;Orientação&quot; na
-          tabela define a orientação principal de uma linha inteira.
+          sozinhas. O ↻ em cada palete roda só essa palete. Em &quot;Editar linhas&quot;, a coluna
+          &quot;Orientação&quot; define a orientação de uma linha inteira.
         </p>
       </div>
+
+      {/* Sugestão de reboque quando há paletes sem espaço */}
+      {detalhe.sugestoesReboque && detalhe.sugestoesReboque.length > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3">
+          <p className="mb-2 text-sm font-semibold text-amber-800">
+            Há paletes sem espaço — sugestão de reboque:
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {detalhe.sugestoesReboque.map((s) => (
+              <button
+                key={s.id}
+                onClick={() => anexarReboque(s.id)}
+                className="btn-secondary text-sm"
+              >
+                Anexar {s.nome} ({s.comprimentoMm}×{s.larguraMm}mm
+                {s.caberiamTodos ? " — resolve tudo" : ` — cabem ${s.quantosCabemDosEmFalta}`})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Não colocados */}
       {naoColocadosAgrupados.length > 0 && (
@@ -843,6 +652,314 @@ export default function CarregamentoDetalheEditor({
           </div>
         </div>
       )}
+
+      {/* Reboque */}
+      <div className="card">
+        <h3 className="mb-2 font-semibold">Reboque</h3>
+        {detalhe.reboque ? (
+          <div className="flex items-center justify-between">
+            <p className="text-sm">
+              <span className="font-bold">{detalhe.reboque.nome}</span> — {detalhe.reboque.comprimentoMm} ×{" "}
+              {detalhe.reboque.larguraMm} mm
+            </p>
+            <button onClick={() => anexarReboque(null)} className="text-sm text-red-500 hover:text-red-700">
+              Remover
+            </button>
+          </div>
+        ) : (
+          <p className="text-sm text-gray-500">Sem reboque anexado a este carregamento.</p>
+        )}
+
+        {reboquesParaAnexar.length > 0 && (
+          <div className="mt-3 flex items-center gap-2">
+            <select
+              className="input"
+              value={reboqueEscolhido}
+              onChange={(e) => setReboqueEscolhido(e.target.value ? Number(e.target.value) : "")}
+            >
+              <option value="">
+                {detalhe.reboque ? "Trocar por…" : "Escolher reboque…"}
+              </option>
+              {reboquesParaAnexar.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.nome} ({r.comprimentoMm}×{r.larguraMm}mm)
+                </option>
+              ))}
+            </select>
+            <button
+              onClick={() => reboqueEscolhido && anexarReboque(reboqueEscolhido)}
+              disabled={!reboqueEscolhido}
+              className="btn-secondary whitespace-nowrap text-sm"
+            >
+              Anexar
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Adicionar pedido */}
+      <div className="card">
+        <h3 className="mb-3 font-semibold">Adicionar pedido</h3>
+        {tiposPaleteAtivos.length === 0 ? (
+          <p className="text-sm text-gray-500">
+            É preciso ter pelo menos um tipo de palete ativo (em Parâmetros) para adicionar pedidos.
+          </p>
+        ) : (
+          <div className="space-y-3">
+            <div>
+              <label className="label">Cliente</label>
+              <div className="flex gap-2">
+                <input
+                  className="input"
+                  list="clientes-sugestoes"
+                  placeholder="Nome do cliente"
+                  value={clienteNome}
+                  onChange={(e) => setClienteNome(e.target.value)}
+                />
+                {clienteExistente && !aRenomearCliente && (
+                  <button
+                    onClick={() => {
+                      setNovoNomeCliente(clienteNome.trim());
+                      setARenomearCliente(true);
+                    }}
+                    title="Editar nome deste cliente"
+                    className="btn-secondary whitespace-nowrap text-sm"
+                  >
+                    ✎ Editar nome
+                  </button>
+                )}
+              </div>
+              <datalist id="clientes-sugestoes">
+                {sugestoesNomes.map((nome) => (
+                  <option key={nome} value={nome} />
+                ))}
+              </datalist>
+              {aRenomearCliente ? (
+                <div className="mt-2 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2">
+                  <span className="whitespace-nowrap text-xs text-amber-800">
+                    Renomear &quot;{clienteNome.trim()}&quot; para:
+                  </span>
+                  <input
+                    className="input"
+                    value={novoNomeCliente}
+                    onChange={(e) => setNovoNomeCliente(e.target.value)}
+                  />
+                  <button
+                    onClick={renomearCliente}
+                    disabled={aGuardarNome}
+                    className="btn-secondary whitespace-nowrap text-sm"
+                  >
+                    {aGuardarNome ? "A guardar…" : "Guardar"}
+                  </button>
+                  <button
+                    onClick={() => {
+                      setARenomearCliente(false);
+                      setNovoNomeCliente("");
+                    }}
+                    className="whitespace-nowrap text-sm text-gray-400 hover:text-gray-700"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              ) : (
+                <p className="mt-1 text-xs text-gray-400">
+                  Sugere nomes já usados em Clientes/Rotas/Orçamentos — se escrever um nome novo, cria a
+                  ficha automaticamente. Atualiza também rotas e orçamentos antigos com esse nome.
+                </p>
+              )}
+            </div>
+            <div>
+              <label className="label">
+                Paletes{" "}
+                {totalNovas > 0 && <span className="font-normal text-gray-400">({totalNovas} no total)</span>}
+              </label>
+              <div className="space-y-2">
+                {linhasNovas.map((l, i) => (
+                  <div key={i} className="flex gap-2">
+                    <select
+                      className="input"
+                      value={l.tipoPaleteId}
+                      onChange={(e) => mudarLinhaNova(i, { tipoPaleteId: Number(e.target.value) })}
+                    >
+                      {tiposPaleteAtivos.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.nome}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      min={1}
+                      className="input w-28"
+                      placeholder="Qtd."
+                      value={l.quantidade}
+                      onChange={(e) => mudarLinhaNova(i, { quantidade: e.target.value === "" ? "" : Number(e.target.value) })}
+                    />
+                    {linhasNovas.length > 1 && (
+                      <button
+                        onClick={() => setLinhasNovas((ls) => ls.filter((_, k) => k !== i))}
+                        className="px-2 text-gray-400 hover:text-red-600"
+                        aria-label="Remover linha"
+                        title="Remover esta linha"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+              <button
+                onClick={() => setLinhasNovas((ls) => [...ls, { tipoPaleteId: tiposPaleteAtivos[0]?.id ?? "", quantidade: 1 }])}
+                className="mt-2 text-sm text-brand hover:underline"
+              >
+                + outro tipo de palete (do mesmo cliente)
+              </button>
+            </div>
+            <div>
+              <button onClick={adicionarPedido} disabled={aGuardar} className="btn w-full sm:w-auto">
+                {aGuardar
+                  ? "A adicionar…"
+                  : linhasNovas.length > 1
+                    ? `+ Adicionar ${linhasNovas.length} linhas`
+                    : "+ Adicionar"}
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Pedidos */}
+      <div className="card">
+        <h3 className="mb-1 font-semibold">Pedidos</h3>
+        {detalhe.pedidos.length === 0 ? (
+          <p className="text-sm text-gray-500">Ainda não há pedidos neste carregamento.</p>
+        ) : (
+          <>
+            <ul className="space-y-1 text-sm">
+              {resumoClientes.map((c) => (
+                <li key={c.cliente}>
+                  <span className="font-medium">{c.cliente}</span>
+                  <span className="text-gray-600">
+                    {" "}
+                    — {c.tipos.map((t) => `${t.quantidade}× ${t.nome.replace(/x/gi, "×")}`).join(" · ")}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-gray-400">
+              Roda e arrasta as paletes diretamente na planta acima. A ordem de carga (nº) define-se
+              arrastando.
+            </p>
+            <details className="mt-3 rounded-lg border border-gray-200 p-3">
+              <summary className="cursor-pointer text-sm font-medium text-brand">
+                Editar linhas ({detalhe.pedidos.length})
+              </summary>
+              <p className="mb-3 mt-2 text-xs text-gray-400">
+                Cada linha é um cliente + tipo de palete. Rodar uma palete na planta divide a linha em
+                duas.
+              </p>
+            <div className="scroll-fade-x hidden overflow-x-auto sm:block">
+              <table className="min-w-full text-sm">
+                <thead>
+                  <tr>
+                    <th className="th">Nº</th>
+                    <th className="th">Cliente</th>
+                    <th className="th">Tipo de palete</th>
+                    <th className="th">Qtd.</th>
+                    <th className="th">Orientação</th>
+                    <th className="th" />
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {detalhe.pedidos.map((p, i) => (
+                    <tr key={p.id}>
+                      <td className="td text-gray-400">{i + 1}</td>
+                      <td className="td font-medium">{p.clienteNome}</td>
+                      <td className="td">{p.tipoPaleteNome}</td>
+                      <td className="td">{p.quantidade}</td>
+                      <td className="td">
+                        <select
+                          className="input py-1 text-xs"
+                          value={p.orientacao}
+                          onChange={(e) =>
+                            rodarPedido(p.id, e.target.value as "AUTO" | "COMPRIDO" | "TRAVES")
+                          }
+                        >
+                          <option value="AUTO">Automática</option>
+                          <option value="COMPRIDO">Ao comprido ↕</option>
+                          <option value="TRAVES">Ao través ↔</option>
+                        </select>
+                      </td>
+                      <td className="td">
+                        <div className="flex items-center gap-2">
+                          {p.quantidade >= 2 && (
+                            <button
+                              onClick={() => dividirPedido(p.id, p.quantidade)}
+                              title="Dividir esta linha (para dar orientações diferentes)"
+                              className="text-xs text-gray-500 hover:text-gray-800"
+                            >
+                              ✂ dividir
+                            </button>
+                          )}
+                          <button
+                            onClick={() => removerPedido(p.id)}
+                            className="text-red-500 hover:text-red-700"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className="space-y-3 sm:hidden">
+              {detalhe.pedidos.map((p, i) => (
+                <li key={p.id} className="rounded-lg border border-gray-200 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <p className="font-medium">
+                        <span className="text-gray-400">{i + 1}.</span> {p.clienteNome}
+                      </p>
+                      <p className="text-sm text-gray-600">
+                        {p.quantidade} × {p.tipoPaleteNome}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => removerPedido(p.id)}
+                      className="px-1 text-red-500 hover:text-red-700"
+                      aria-label="Remover esta linha"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                  <div className="mt-2 flex items-center gap-3">
+                    <select
+                      className="input py-1 text-xs"
+                      value={p.orientacao}
+                      onChange={(e) => rodarPedido(p.id, e.target.value as "AUTO" | "COMPRIDO" | "TRAVES")}
+                    >
+                      <option value="AUTO">Automática</option>
+                      <option value="COMPRIDO">Ao comprido ↕</option>
+                      <option value="TRAVES">Ao través ↔</option>
+                    </select>
+                    {p.quantidade >= 2 && (
+                      <button
+                        onClick={() => dividirPedido(p.id, p.quantidade)}
+                        className="whitespace-nowrap text-xs text-gray-500 hover:text-gray-800"
+                      >
+                        ✂ dividir
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            </details>
+          </>
+        )}
+      </div>
 
       {/* Quanto mais cabe */}
       <div className="card">

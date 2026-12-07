@@ -565,3 +565,19 @@ export const indisponibilidadeSchema = z.object({
   dia: diaSchema,
   motivo: z.string().trim().max(200).nullable().optional(),
 });
+
+/** Várias linhas (tipos/quantidades) do MESMO cliente, adicionadas de uma vez a um carregamento. */
+export const pedidosPaleteLoteSchema = z.object({
+  clienteId: z.number().int().positive("Cliente obrigatório"),
+  linhas: z
+    .array(
+      z.object({
+        tipoPaleteId: z.number().int().positive("Tipo de palete obrigatório"),
+        quantidade: z.number().int().positive("Quantidade deve ser > 0").max(500),
+      }),
+    )
+    .min(1, "Indique pelo menos uma linha")
+    .max(20, "No máximo 20 linhas de cada vez"),
+});
+
+export type PedidosPaleteLoteForm = z.infer<typeof pedidosPaleteLoteSchema>;
