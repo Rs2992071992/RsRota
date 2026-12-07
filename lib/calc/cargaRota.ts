@@ -511,7 +511,8 @@ function estadosDaRota(
   // dobra (A recolhe 12 para B; B descarrega essas 12 → antes 12 + 12 a bordo).
   // Assume a carga inicial mínima possível; se a carga inicial também for do
   // mesmo tipo, o `faturarCliente` continua a ser a forma de o indicar.
-  const chaveTipo = (l: LinhaCarga) => `${l.tipoPaleteId}|${l.comprimentoMm}x${l.larguraMm}`;
+  // Pela dimensão, não pelo id do catálogo: o registo ao vivo envia as paragens já gravadas sem id (0).
+  const chaveTipo = (l: LinhaCarga) => `${l.comprimentoMm}x${l.larguraMm}`;
   const entreguesRest: LinhaCarga[][] = ordenadas.map((p) => p.entregues);
   const recolhidasRest: LinhaCarga[][] = ordenadas.map((p) => p.recolhidas);
   const consumos: { origem: number; destino: number; linhas: LinhaCarga[] }[] = [];
@@ -588,7 +589,7 @@ function estadosDaRota(
     // vivem só no passo 2. Sem esta separação por PAPEL (não por paragem
     // inteira), uma paragem MISTA que é origem de linha perdia a sua própria
     // entrega (lote distinto, nada a ver com a recolha) — ver RIC-Percam.
-    ordenadas.forEach((p, i) => {
+    ordenadas.forEach((_, i) => {
       if (trechoVazio || segmentoDe[i] !== segCorte) return;
       if (i >= j && !destinosLinha.has(i)) aBordo.push(...entreguesRest[i]);
       if (i < j && !origensLinha.has(i)) aBordo.push(...recolhidasRest[i]);

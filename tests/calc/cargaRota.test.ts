@@ -648,3 +648,14 @@ describe("gerarPlantaCargaPorTroco — planta separada por Ida/Volta", () => {
     expect(r.volta!.colocados).toHaveLength(4);
   });
 });
+
+describe("conta corrente — emparelha pela dimensão", () => {
+  it("paragens já gravadas sem tipoPaleteId (registo ao vivo) abatem na mesma", () => {
+    const L = (id: number) => [{ tipoPaleteId: id, comprimentoMm: 1300, larguraMm: 1100, nPaletes: 7 }];
+    const r = verificarEspacoCarga([CAMIAO], null, [
+      { entregues: [], recolhidas: L(0), tipoVeiculo: "CAMIAO", kmInicial: 0 },
+      { entregues: L(1), recolhidas: [], tipoVeiculo: "CAMIAO", kmInicial: 50 },
+    ]);
+    expect(r.totalPaletes).toBe(7);
+  });
+});
