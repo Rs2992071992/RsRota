@@ -145,47 +145,40 @@ export default function SaidasCalendario({ dados, segunda }: { dados: Planeament
       </div>
 
       <div>
+        {/* Uma linha por pedido ("10 PL para Lisboa – Cliente"), como o Ricardo a escreve no papel. */}
         <h2 className="mb-2 text-lg font-semibold">
-          Pedidos por planear <span className="text-sm font-normal text-gray-500">({dados.pedidosPorPlanear.length})</span>
+          Pedidos <span className="text-sm font-normal text-gray-500">({dados.pedidosPorPlanear.length})</span>
         </h2>
         {dados.pedidosPorPlanear.length === 0 ? (
           <div className="card text-sm text-gray-500">Não há pedidos à espera de saída. Registe um com “Novo pedido”.</div>
         ) : (
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <ul className="card divide-y divide-gray-100 p-0">
             {dados.pedidosPorPlanear.map((p) => (
-              <div key={p.id} className={`card space-y-2 p-3 ${p.alerta === "ATRASADO" ? "border-red-300" : p.alerta === "URGENTE" ? "border-amber-300" : ""}`}>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="font-semibold">{p.clienteNome}</p>
-                    <p className="text-sm text-gray-600">→ {p.destinoNome}</p>
+              <li key={p.id} className={`space-y-2 border-l-4 px-3 py-2 ${p.alerta === "ATRASADO" ? "border-l-red-400" : p.alerta === "URGENTE" ? "border-l-amber-400" : "border-l-transparent"}`}>
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                  <div className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="font-bold">{p.paletes} PL</span>
+                    <span>para <strong>{p.destinoNome}</strong> – {p.clienteNome}</span>
+                    <span className="text-xs text-gray-500">entregar {ddmm(p.janelaInicio)} – {ddmm(p.janelaFim)}</span>
+                    {p.alerta !== "NORMAL" && (
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${p.alerta === "ATRASADO" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{ROTULO_ALERTA[p.alerta]}</span>
+                    )}
                   </div>
-                  <span className="whitespace-nowrap rounded-full bg-gray-100 px-2 py-0.5 text-xs font-semibold">{p.paletes} pal.</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                  <span className="text-gray-500">entregar {ddmm(p.janelaInicio)} – {ddmm(p.janelaFim)}</span>
-                  {p.alerta !== "NORMAL" && (
-                    <span className={`rounded-full px-2 py-0.5 font-medium ${p.alerta === "ATRASADO" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>{ROTULO_ALERTA[p.alerta]}</span>
-                  )}
-                  {p.voltaModelo ? (
-                    <span className="rounded-full bg-blue-50 px-2 py-0.5 text-blue-700">{p.voltaModelo.nome}</span>
-                  ) : (
-                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-gray-600">sem volta</span>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <button onClick={() => pedirSugestoes(p)} disabled={aTrabalhar} className="btn px-3 py-1 text-sm">Onde encaixa?</button>
-                  <button onClick={() => setFormPedido({ inicial: p })} className="btn-secondary px-3 py-1 text-sm">Editar</button>
-                  <button
-                    onClick={() => confirm("Cancelar este pedido?") && executar(() => chamarApi("PATCH", `/api/pedidos-transporte/${p.id}`, { estado: "CANCELADO" }))}
-                    className="px-2 py-1 text-sm text-gray-400 hover:text-red-600"
-                  >
-                    Cancelar
-                  </button>
+                  <div className="flex items-center gap-3 text-sm">
+                    <button onClick={() => pedirSugestoes(p)} disabled={aTrabalhar} className="font-medium text-brand hover:underline disabled:opacity-50">Onde encaixa?</button>
+                    <button onClick={() => setFormPedido({ inicial: p })} className="text-gray-600 hover:underline">Editar</button>
+                    <button
+                      onClick={() => confirm("Cancelar este pedido?") && executar(() => chamarApi("PATCH", `/api/pedidos-transporte/${p.id}`, { estado: "CANCELADO" }))}
+                      className="text-gray-400 hover:text-red-600"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
                 </div>
                 <ListaSugestoes valor={sugestoes[p.id]} onEscolher={(sv) => aplicarSugestao(p, sv)} desabilitado={aTrabalhar} />
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         )}
       </div>
 
