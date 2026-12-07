@@ -9,7 +9,6 @@ import {
   alertasPedidos,
   configuracoesDeVeiculos,
   dateParaDia,
-  intersecaoJanelas,
   sugerirParaPedido,
   testarEncaixe,
   type ConfigVeiculo,
@@ -335,7 +334,7 @@ export interface PropostaSaida {
   pedidos: PedidoDb[]; // por ordem de descarga
 }
 
-/** Valida uma saída proposta: veículo livre e disponível, janelas, e se tudo cabe. Lança ErroSaida. */
+/** Valida uma saída proposta: veículo livre e disponível, e se tudo cabe. Lança ErroSaida. */
 export async function validarProposta(p: PropostaSaida, tx: Prisma.TransactionClient | typeof prisma = prisma) {
   const veiculo = await tx.veiculo.findUnique({ where: { id: p.veiculoId } });
   if (!veiculo) throw new ErroSaida("Veículo não encontrado.", 404);
@@ -361,14 +360,8 @@ export async function validarProposta(p: PropostaSaida, tx: Prisma.TransactionCl
   if (indisp) throw new ErroSaida(`${veiculo.nome} está marcado como indisponível nesse dia${indisp.motivo ? ` (${indisp.motivo})` : ""}.`);
 
   const planeaveis = p.pedidos.map(pedidoParaPlaneavel);
-  for (const pl of planeaveis) {
-    if (p.dia < pl.janelaInicio || p.dia > pl.janelaFim) {
-      throw new ErroSaida(`O pedido de ${pl.clienteNome} (${pl.destinoNome}) só pode ser entregue entre ${pl.janelaInicio} e ${pl.janelaFim}.`);
-    }
-  }
-  if (planeaveis.length > 1 && !intersecaoJanelas(planeaveis)) {
-    throw new ErroSaida("As janelas de entrega destes pedidos não têm nenhum dia em comum.");
-  }
+  // A janela de entrega NÃO bloqueia: a mercadoria pode atrasar e o pedido ir mais tarde sem se
+  // mexer nas datas. O ecrã pede confirmação ao arrastar e marca o pedido como fora do prazo.
   const teste = testarEncaixe(construirCaixas(veiculo, reboque), [...planeaveis].reverse());
   if (!teste.cabe) {
     throw new ErroSaida(`Não cabe: ${teste.naoColocados} palete(s) ficariam sem espaço neste veículo${reboque ? "" : " (experimente com reboque)"}.`);

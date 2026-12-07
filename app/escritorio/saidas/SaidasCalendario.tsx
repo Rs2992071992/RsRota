@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import PedidoForm from "./PedidoForm";
 import SaidasNav from "./SaidasNav";
+import { CORES_CATEGORICAS } from "@/lib/planta-cores";
 import { chamarApi, type PedidoVista, type Planeamento, type SaidaVista, type SugestaoVista } from "./tipos";
 import { ddmm, diaCurto, ehFimDeSemana, intervaloSemana, nomeDiaCurto, segundaDaSemana, somarDias } from "./dias";
 
@@ -12,6 +13,10 @@ type SugestoesDoPedido = SugestaoVista[] | "a-carregar" | { erro: string };
 
 const corOcupacao = (s: SaidaVista) =>
   !s.cabe ? "bg-red-500" : s.ocupacaoPct >= 90 ? "bg-amber-500" : s.ocupacaoPct >= 50 ? "bg-emerald-500" : "bg-sky-500";
+
+const TIPO_ARRASTO = "application/x-pedido";
+
+const foraDoPrazo = (p: { janelaInicio: string; janelaFim: string }, dia: string) => dia < p.janelaInicio || dia > p.janelaFim;
 
 const ROTULO_ALERTA = { ATRASADO: "Atrasado", URGENTE: "Urgente", NORMAL: "" } as const;
 
@@ -77,6 +82,25 @@ export default function SaidasCalendario({ dados, segunda }: { dados: Planeament
     }
   }
 
+  /** Largar um pedido da lista no balão de um veículo. */
+  function largarPedido(saida: SaidaVista, pedidoId: number) {
+    const p = dados.pedidosPorPlanear.find((x) => x.id === pedidoId);
+    if (!p) return;
+    if (
+      foraDoPrazo(p, saida.dia) &&
+      !confirm(`Este pedido era para entregar entre ${ddmm(p.janelaInicio)} e ${ddmm(p.janelaFim)}. Juntar mesmo assim à saída de ${diaCurto(saida.dia)}?`)
+    )
+      return;
+    executar(() => chamarApi("PATCH", `/api/saidas/${saida.id}`, { adicionarPedidoIds: [p.id] }), {
+      texto: `${p.paletes} PL para ${p.destinoNome} → ${saida.veiculo.nome}, ${diaCurto(saida.dia)}.`,
+    });
+  }
+
+  // Cada veículo tem a sua cor: o balão no calendário e os pedidos que lá estão usam a mesma.
+  const corDoVeiculo = (veiculoId: number) =>
+    CORES_CATEGORICAS[Math.max(dados.veiculos.findIndex((v) => v.id === veiculoId), 0) % CORES_CATEGORICAS.length];
+  const colocados = dados.saidas.flatMap((s) => s.pedidos.map((p) => ({ p, s })));
+
   const saidasDoDia = (dia: string) => dados.saidas.filter((s) => s.dia === dia);
   const indispDoDia = (dia: string) => dados.indisponibilidades.filter((i) => i.dia === dia);
   const nomeVeiculo = (id: number) => dados.veiculos.find((v) => v.id === id)?.nome ?? `#${id}`;
@@ -123,7 +147,6 @@ export default function SaidasCalendario({ dados, segunda }: { dados: Planeament
                 </span>
                 <div className="flex gap-1">
                   <button onClick={() => setMarcarIndisp({ dia })} className="rounded px-1 text-xs text-gray-400 hover:bg-gray-100 hover:text-gray-700" title="Marcar um veículo como indisponível neste dia">🚫</button>
-                  <button onClick={() => setNovaSaida({ dia })} className="rounded px-1.5 text-sm text-gray-400 hover:bg-gray-100 hover:text-brand" title="Nova saída neste dia">＋</button>
                 </div>
               </div>
 
@@ -136,9 +159,13 @@ export default function SaidasCalendario({ dados, segunda }: { dados: Planeament
 
               <div className="space-y-2">
                 {saidasDoDia(dia).map((s) => (
-                  <CartaoSaida key={s.id} s={s} desabilitado={aTrabalhar} executar={executar} />
+                  <CartaoSaida key={s.id} s={s} desabilitado={aTrabalhar} executar={executar} onLargar={(id) => largarPedido(s, id)} cor={corDoVeiculo(s.veiculo.id)} />
                 ))}
               </div>
+
+              <button onClick={() => setNovaSaida({ dia })} className="mt-2 w-full rounded-lg border border-dashed border-gray-300 py-1.5 text-xs text-gray-500 hover:border-brand hover:text-brand">
+                + Veículo
+              </button>
             </div>
           );
         })}
@@ -152,11 +179,21 @@ export default function SaidasCalendario({ dados, segunda }: { dados: Planeament
         {dados.pedidosPorPlanear.length === 0 ? (
           <div className="card text-sm text-gray-500">Não há pedidos à espera de saída. Registe um com “Novo pedido”.</div>
         ) : (
+          <>
+          <p className="mb-2 text-xs text-gray-500">Arraste um pedido para o veículo de um dia (use “+ Veículo” no dia para o adicionar).</p>
           <ul className="card divide-y divide-gray-100 p-0">
             {dados.pedidosPorPlanear.map((p) => (
-              <li key={p.id} className={`space-y-2 border-l-4 px-3 py-2 ${p.alerta === "ATRASADO" ? "border-l-red-400" : p.alerta === "URGENTE" ? "border-l-amber-400" : "border-l-transparent"}`}>
+              <li
+                key={p.id}
+                draggable
+                onDragStart={(ev) => {
+                  ev.dataTransfer.setData(TIPO_ARRASTO, String(p.id));
+                  ev.dataTransfer.effectAllowed = "move";
+                }}
+                className={`cursor-grab space-y-2 border-l-4 px-3 py-2 ${p.alerta === "ATRASADO" ? "border-l-red-400" : p.alerta === "URGENTE" ? "border-l-amber-400" : "border-l-transparent"}`}>
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <div className="flex flex-wrap items-baseline gap-x-2">
+                    <span className="text-gray-300" aria-hidden>⠿</span>
                     <span className="font-bold">{p.paletes} PL</span>
                     <span>para <strong>{p.destinoNome}</strong> – {p.clienteNome}</span>
                     <span className="text-xs text-gray-500">entregar {ddmm(p.janelaInicio)} – {ddmm(p.janelaFim)}</span>
@@ -179,8 +216,29 @@ export default function SaidasCalendario({ dados, segunda }: { dados: Planeament
               </li>
             ))}
           </ul>
+          </>
         )}
       </div>
+
+      {colocados.length > 0 && (
+        <ul className="card divide-y divide-gray-100 p-0">
+          {colocados.map(({ p, s }) => (
+            <li
+              key={p.id}
+              className="flex flex-wrap items-baseline justify-between gap-x-3 border-l-4 px-3 py-2 text-sm"
+              style={{ borderLeftColor: corDoVeiculo(s.veiculo.id), backgroundColor: `${corDoVeiculo(s.veiculo.id)}14` }}
+            >
+              <span className="text-gray-600">
+                <strong>{p.paletes} PL</strong> para <strong>{p.destinoNome}</strong> – {p.clienteNome}
+              </span>
+              <span className="font-medium" style={{ color: corDoVeiculo(s.veiculo.id) }}>
+                ✓ {s.veiculo.nome} · {diaCurto(s.dia)}
+                {foraDoPrazo(p, s.dia) && <span className="ml-2 text-xs text-amber-700">fora do prazo</span>}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
 
       {formPedido && (
         <PedidoForm
@@ -262,13 +320,19 @@ function CartaoSaida({
   s,
   desabilitado,
   executar,
+  onLargar,
+  cor,
 }: {
+  cor: string;
+  onLargar: (pedidoId: number) => void;
   s: SaidaVista;
   desabilitado: boolean;
   executar: (fn: () => Promise<{ ok: boolean; erro: string | null }>, ok?: { texto: string; semana?: string }) => Promise<void>;
 }) {
   const planeada = s.estado === "PLANEADA";
   const ids = s.pedidos.map((p) => p.id);
+  const [porCima, setPorCima] = useState(false);
+  const aceita = (ev: React.DragEvent) => planeada && !desabilitado && ev.dataTransfer.types.includes(TIPO_ARRASTO);
 
   function mover(i: number, delta: number) {
     const novo = [...ids];
@@ -279,7 +343,23 @@ function CartaoSaida({
   }
 
   return (
-    <div className={`rounded-lg border p-2 text-xs ${s.estado === "CONFIRMADA" ? "border-green-300 bg-green-50/50" : "border-gray-200 bg-white shadow-sm"}`}>
+    <div
+      onDragOver={(ev) => {
+        if (!aceita(ev)) return;
+        ev.preventDefault();
+        setPorCima(true);
+      }}
+      onDragLeave={(ev) => {
+        if (!ev.currentTarget.contains(ev.relatedTarget as Node | null)) setPorCima(false);
+      }}
+      onDrop={(ev) => {
+        setPorCima(false);
+        if (!aceita(ev)) return;
+        ev.preventDefault();
+        onLargar(Number(ev.dataTransfer.getData(TIPO_ARRASTO)));
+      }}
+      style={{ borderTop: `5px solid ${cor}` }}
+      className={`rounded-lg border p-2 text-xs ${porCima ? "ring-2 ring-brand " : ""}${s.estado === "CONFIRMADA" ? "border-green-300 bg-green-50/50" : "border-gray-200 bg-white shadow-sm"}`}>
       <div className="flex items-start justify-between gap-1">
         <div>
           <p className="font-semibold">{s.veiculo.nome}{s.reboque ? <span className="font-normal text-gray-500"> + {s.reboque.nome}</span> : null}</p>
@@ -318,7 +398,7 @@ function CartaoSaida({
             )}
           </li>
         ))}
-        {s.pedidos.length === 0 && <li className="text-gray-400">Sem pedidos — junte-os a partir de “Onde encaixa?”.</li>}
+        {s.pedidos.length === 0 && <li className="text-gray-400">Arraste um pedido para aqui.</li>}
       </ol>
 
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
