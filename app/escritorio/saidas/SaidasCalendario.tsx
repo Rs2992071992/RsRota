@@ -91,9 +91,35 @@ export default function SaidasCalendario({ dados, segunda }: { dados: Planeament
       !confirm(`Este pedido era para entregar entre ${ddmm(p.janelaInicio)} e ${ddmm(p.janelaFim)}. Juntar mesmo assim à saída de ${diaCurto(saida.dia)}?`)
     )
       return;
-    executar(() => chamarApi("PATCH", `/api/saidas/${saida.id}`, { adicionarPedidoIds: [p.id] }), {
-      texto: `${p.paletes} PL para ${p.destinoNome} → ${saida.veiculo.nome}, ${diaCurto(saida.dia)}.`,
+    void juntarPedido(saida, p);
+  }
+
+  /** Junta o pedido à saída; se não couber só no camião, experimenta acrescentar o reboque habitual. */
+  async function juntarPedido(saida: SaidaVista, p: PedidoVista) {
+    setErro("");
+    setAviso(null);
+    setATrabalhar(true);
+    let r = await chamarApi("PATCH", `/api/saidas/${saida.id}`, { adicionarPedidoIds: [p.id] });
+    let comReboque: string | null = null;
+    if (!r.ok && /Não cabe/.test(r.erro ?? "") && saida.reboque == null) {
+      for (const c of dados.configs.filter((x) => x.veiculoId === saida.veiculo.id && x.reboqueId != null)) {
+        const r2 = await chamarApi("PATCH", `/api/saidas/${saida.id}`, { adicionarPedidoIds: [p.id], reboqueId: c.reboqueId });
+        if (r2.ok) {
+          r = r2;
+          comReboque = c.nome.split(" + ")[1] ?? "reboque";
+          break;
+        }
+      }
+      if (!r.ok) {
+        r = { ...r, erro: `Não cabe: este pedido (${p.paletes} PL) não cabe neste veículo, nem com reboque. Divida-o em duas partes (Editar) ou use outro veículo.` };
+      }
+    }
+    setATrabalhar(false);
+    if (!r.ok) return setErro(r.erro ?? "Erro.");
+    setAviso({
+      texto: `${p.paletes} PL para ${p.destinoNome} → ${saida.veiculo.nome}${comReboque ? ` + ${comReboque} (o reboque foi acrescentado porque só o camião não chegava)` : ""}, ${diaCurto(saida.dia)}.`,
     });
+    router.refresh();
   }
 
   // Cada veículo tem a sua cor: o balão no calendário e os pedidos que lá estão usam a mesma.
