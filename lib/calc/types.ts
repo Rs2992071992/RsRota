@@ -358,6 +358,8 @@ export interface RotaCalc {
   rateio: RateioCliente[];
   // Métricas úteis
   kmTotais: number;
+  /** Horas trabalhadas estimadas (13 h por noite, 8 h por dia sem noite + horas extra) — só informativo, preenchido por `carregarRotas`. */
+  horasEstimadas?: number;
   totalKgCarregados: number;
   totalKgDescarregados: number;
   /**
