@@ -58,6 +58,14 @@ const grupos: { titulo: string; campos: [keyof ParametrosCusto, string][] }[] = 
     ],
   },
   {
+    titulo: "Horas de trabalho (só informativo, não entra no custo)",
+    campos: [
+      ["horasPorNoite", "Horas por noite fora"],
+      ["horasPorDiaSemNoite", "Horas por dia sem noite (+ horas extra)"],
+      ["horasExploracaoAnuais", "Horas de exploração do camião por ano"],
+    ],
+  },
+  {
     titulo: "Outros",
     campos: [
       ["margemMinima", "Margem mínima (fator, ex. 1,25)"],

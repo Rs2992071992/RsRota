@@ -92,6 +92,8 @@ export function calcularSnapshot(
     precoAdblue: base.precoAdblue,
     valorNoite: base.valorNoite,
     valorHoraExtra: base.valorHoraExtra,
+    horasPorNoite: base.horasPorNoite,
+    horasPorDiaSemNoite: base.horasPorDiaSemNoite,
     margemMinima: base.margemMinima,
     caixaComprimentoMm: caixa?.caixaComprimentoMm ?? null,
     caixaLarguraMm: caixa?.caixaLarguraMm ?? null,

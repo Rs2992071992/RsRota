@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { horasDaRota, custoFixoPorHora } from "@/lib/calc/horasRota";
+import { configHorasDaRota, horasDaRota, custoFixoPorHora } from "@/lib/calc/horasRota";
 
 const p = (data: string, noitesFora = 0, horasExtra = 0) => ({ data, noitesFora, horasExtra });
 
@@ -22,5 +22,13 @@ describe("horasDaRota", () => {
 describe("custoFixoPorHora", () => {
   it("exercício do curso: (14 400 + 4 000 + 500 + 2 500 + 11 100) ÷ 3 000 = 10,83 €/h", () => {
     expect(custoFixoPorHora(32500)).toBeCloseTo(10.8333, 3);
+  });
+});
+
+describe("configuração congelada por rota", () => {
+  it("usa as horas do snapshot da rota; sem snapshot, 13 e 8 (não os parâmetros de hoje)", () => {
+    const paragens = [{ data: "2026-12-01", noitesFora: 1, horasExtra: 0 }, { data: "2026-12-02", noitesFora: 0, horasExtra: 0 }];
+    expect(horasDaRota(paragens, configHorasDaRota([null, {}])).horas).toBe(13 + 8);
+    expect(horasDaRota(paragens, configHorasDaRota([{ horasPorNoite: 12, horasPorDiaSemNoite: 9 }])).horas).toBe(12 + 9);
   });
 });

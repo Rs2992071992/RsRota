@@ -50,6 +50,10 @@ model Parametros {
   margemMinima      Float @default(1.25) // preço mínimo = custo × 1,25
   valorHoraExtra    Float @default(8)
   valorNoite        Float @default(70) // € por noite fora (× nº de noites)
+  // Horas trabalhadas (só informativo — não entram no custo): ver lib/calc/horasRota.ts
+  horasPorNoite         Float @default(13) // cada noite fora conta estas horas
+  horasPorDiaSemNoite   Float @default(8) // cada dia sem noite conta estas horas (+ horas extra)
+  horasExploracaoAnuais Float @default(3000) // horas de exploração do camião por ano
   capacidadeCamiao  Float @default(14000)
   capacidadeReboque Float @default(24000)
 

@@ -1,4 +1,4 @@
-import { horasDaRota } from "@/lib/calc/horasRota";
+import { configHorasDaRota, horasDaRota } from "@/lib/calc/horasRota";
 import { prisma } from "@/lib/db";
 import { carregarContexto } from "@/lib/contexto";
 import { calcularRota, calcularRotas } from "@/lib/calc/perRoute";
@@ -185,7 +185,7 @@ export async function carregarRotas(filtros: FiltrosRota = {}): Promise<RotaCalc
   // Horas estimadas por rota (só informativo — não entra em nenhum cálculo de custo).
   const paragensPorRota = new Map<string, typeof paragens>();
   for (const p of paragens) paragensPorRota.set(p.idRota, [...(paragensPorRota.get(p.idRota) ?? []), p]);
-  for (const r of rotas) r.horasEstimadas = horasDaRota(paragensPorRota.get(r.idRota) ?? []).horas;
+  for (const r of rotas) r.horasEstimadas = horasDaRota(paragensPorRota.get(r.idRota) ?? [], configHorasDaRota((paragensPorRota.get(r.idRota) ?? []).map((p) => p.snapshot))).horas;
 
   if (filtros.estado === "prejuizo") rotas = rotas.filter((r) => r.lucro < 0);
   if (filtros.estado === "lucro") rotas = rotas.filter((r) => r.lucro >= 0);

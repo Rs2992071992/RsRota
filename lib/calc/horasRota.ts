@@ -29,13 +29,31 @@ const diaUtc = (d: Date | string) => {
   return Date.UTC(x.getUTCFullYear(), x.getUTCMonth(), x.getUTCDate());
 };
 
-export function horasDaRota(paragens: ParagemTempo[]): HorasRota {
+/** Horas configuráveis em Parâmetros; o que faltar usa os valores por defeito. */
+export interface ConfigHoras {
+  horasPorNoite?: number | null;
+  horasPorDiaSemNoite?: number | null;
+}
+
+/** Configuração de horas congelada na rota (a da 1.ª paragem que a tenha); sem ela, os valores por
+ * defeito — nunca os parâmetros de hoje, para uma alteração só valer para as rotas novas. */
+export function configHorasDaRota(snapshots: unknown[]): ConfigHoras {
+  for (const s of snapshots) {
+    const c = s as ConfigHoras | null;
+    if (c && (c.horasPorNoite != null || c.horasPorDiaSemNoite != null)) {
+      return { horasPorNoite: c.horasPorNoite, horasPorDiaSemNoite: c.horasPorDiaSemNoite };
+    }
+  }
+  return {};
+}
+
+export function horasDaRota(paragens: ParagemTempo[], cfg: ConfigHoras = {}): HorasRota {
   if (paragens.length === 0) return { dias: 0, noites: 0, diasSemNoite: 0, horasExtra: 0, horas: 0 };
   const dias = Math.round((Math.max(...paragens.map((p) => diaUtc(p.data))) - Math.min(...paragens.map((p) => diaUtc(p.data)))) / 86_400_000) + 1;
   const noites = paragens.reduce((s, p) => s + (p.noitesFora || 0), 0);
   const horasExtra = paragens.reduce((s, p) => s + (p.horasExtra || 0), 0);
   const diasSemNoite = Math.max(dias - noites, 0);
-  const horas = noites * HORAS_POR_NOITE + diasSemNoite * HORAS_POR_DIA_SEM_NOITE + horasExtra;
+  const horas = noites * (cfg.horasPorNoite ?? HORAS_POR_NOITE) + diasSemNoite * (cfg.horasPorDiaSemNoite ?? HORAS_POR_DIA_SEM_NOITE) + horasExtra;
   return { dias, noites, diasSemNoite, horasExtra, horas };
 }
 

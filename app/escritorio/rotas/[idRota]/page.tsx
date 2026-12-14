@@ -7,7 +7,7 @@ import { listarNomesClientes } from "@/lib/clientes-service";
 import { fmtEuro, fmtNum, fmtNum2, fmtData } from "@/lib/format";
 import { estadoPagamento } from "@/lib/calc/pagamentos";
 import { derivarCustos } from "@/lib/calc/params";
-import { HORAS_EXPLORACAO_ANUAIS, custoFixoPorHora, horasDaRota } from "@/lib/calc/horasRota";
+import { HORAS_EXPLORACAO_ANUAIS, configHorasDaRota, custoFixoPorHora, horasDaRota } from "@/lib/calc/horasRota";
 import { verificarEspacoCarga, gerarPlantaCargaPorTroco, linhasCargaParagem } from "@/lib/calc/cargaRota";
 import type { CaixaInput } from "@/lib/calc/paletePacking";
 import { AlertaBadge } from "@/components/Badge";
@@ -60,11 +60,13 @@ export default async function RotaDetalhe(props: { params: Promise<{ idRota: str
   const totalPesoAproximado = rota.totalPesoAproximado;
   const totalPesoAproximadoCarregado = rota.totalPesoAproximadoCarregado;
   // Horas trabalhadas e custo fixo por hora — só informativo (com os parâmetros gerais).
-  const tempoRota = horasDaRota(paragensRaw);
+  const configHoras = configHorasDaRota(paragensRaw.map((p) => p.snapshot));
+  const tempoRota = horasDaRota(paragensRaw, configHoras);
+  const horasExploracao = dadosBase.parametros.horasExploracaoAnuais ?? HORAS_EXPLORACAO_ANUAIS;
   const derivadosGerais = derivarCustos(dadosBase.parametros, dadosBase.pneus.map((t) => ({ custo: t.custo, km: t.km })));
   const fixosAnuaisComMotorista =
     derivadosGerais.detalhe.custosFixosAnuais + derivadosGerais.detalhe.custoMensalMotorista * dadosBase.parametros.fatorAnualizacao;
-  const fixoPorHora = custoFixoPorHora(fixosAnuaisComMotorista);
+  const fixoPorHora = custoFixoPorHora(fixosAnuaisComMotorista, horasExploracao);
   const kmRota = paragensRaw.reduce((a, p) => a + Math.max(p.kmFinal - p.kmInicial, 0), 0);
   const fixoPeloKm = kmRota * (derivadosGerais.detalhe.custoFixoAnualKm + derivadosGerais.custoMotoristaPorKm);
   const datasParagens = paragensRaw.map((p) => p.data);
@@ -271,8 +273,8 @@ export default async function RotaDetalhe(props: { params: Promise<{ idRota: str
       <div className="card">
         <h2 className="mb-1 font-semibold">Tempo da rota e custo fixo por hora</h2>
         <p className="mb-3 text-xs text-gray-500">
-          Só informativo: não altera o custo, o rateio nem a margem. Cada noite fora = 13 h; cada dia sem noite = 8 h, mais as
-          horas extra. Calculado com os parâmetros gerais e {fmtNum(HORAS_EXPLORACAO_ANUAIS)} h de exploração por ano.
+          Só informativo: não altera o custo, o rateio nem a margem. Cada noite fora = {fmtNum(configHoras.horasPorNoite ?? 13)} h; cada dia sem noite = {fmtNum(configHoras.horasPorDiaSemNoite ?? 8)} h, mais
+          as horas extra. Calculado com os parâmetros gerais e {fmtNum(horasExploracao)} h de exploração por ano (alterável em Parâmetros).
         </p>
         <dl className="grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-3">
           <div className="flex justify-between"><dt className="text-gray-500">Dias</dt><dd>{tempoRota.dias}</dd></div>

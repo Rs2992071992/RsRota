@@ -33,6 +33,10 @@ export interface ParametrosCusto {
   margemMinima: number; // ex.: 1.25
   valorHoraExtra: number;
   valorNoite: number; // € por noite fora
+  /** Horas trabalhadas (só informativo) — defaults em lib/calc/horasRota.ts. */
+  horasPorNoite?: number;
+  horasPorDiaSemNoite?: number;
+  horasExploracaoAnuais?: number;
   capacidadeCamiao: number;
   capacidadeReboque: number;
   // Paletes (Paragem.volume=true): ocupação por nº de paletes, não por peso —
@@ -88,6 +92,9 @@ export interface CustosDerivados {
  * usado pelo motor em vez dos parâmetros atuais quando presente.
  */
 export interface ParagemSnapshot {
+  /** Horas por noite / por dia sem noite congeladas no registo (só informativo; ausente = 13 / 8). */
+  horasPorNoite?: number;
+  horasPorDiaSemNoite?: number;
   custoMotoristaPorKm: number;
   custoVeiculoPorKm: number;
   capacidadeCamiao: number;
