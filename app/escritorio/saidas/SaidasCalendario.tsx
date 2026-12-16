@@ -160,6 +160,11 @@ export default function SaidasCalendario({ dados, segunda }: { dados: Planeament
         {segunda !== semanaDeHoje && (
           <Link href="/escritorio/saidas" className="text-sm text-brand hover:underline">Esta semana</Link>
         )}
+        {dados.saidas.length > 0 && (
+          <a href={`/api/saidas/semana-pdf?semana=${segunda}`} className="btn-secondary ml-auto px-3 py-1.5 text-sm">
+            PDF para os motoristas
+          </a>
+        )}
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
