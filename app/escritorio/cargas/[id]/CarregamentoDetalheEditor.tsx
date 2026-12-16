@@ -6,6 +6,7 @@ import type { CarregamentoDetalhe, SimulacaoOrdem } from "@/lib/carregamento-ser
 import CarregamentoFloorPlan from "@/components/CarregamentoFloorPlan";
 import DescarregarPdfBotao from "@/components/DescarregarPdfBotao";
 import { reordenarArrastando } from "@/lib/carregamento-ordem";
+import Autocomplete from "@/components/Autocomplete";
 
 type Detalhe = Omit<CarregamentoDetalhe, "data"> & { data: string };
 
@@ -709,13 +710,14 @@ export default function CarregamentoDetalheEditor({
             <div>
               <label className="label">Cliente</label>
               <div className="flex gap-2">
-                <input
-                  className="input"
-                  list="clientes-sugestoes"
-                  placeholder="Nome do cliente"
-                  value={clienteNome}
-                  onChange={(e) => setClienteNome(e.target.value)}
-                />
+                <div className="min-w-0 flex-1">
+                  <Autocomplete
+                    value={clienteNome}
+                    onChange={setClienteNome}
+                    opcoes={sugestoesNomes}
+                    placeholder="Nome do cliente"
+                  />
+                </div>
                 {clienteExistente && !aRenomearCliente && (
                   <button
                     onClick={() => {
@@ -729,11 +731,6 @@ export default function CarregamentoDetalheEditor({
                   </button>
                 )}
               </div>
-              <datalist id="clientes-sugestoes">
-                {sugestoesNomes.map((nome) => (
-                  <option key={nome} value={nome} />
-                ))}
-              </datalist>
               {aRenomearCliente ? (
                 <div className="mt-2 flex items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 p-2">
                   <span className="whitespace-nowrap text-xs text-amber-800">
