@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TIPOS_VEICULO, TIPOS_VIAGEM } from "@/lib/validacao";
 import { verificarEspacoCarga, type ParagemCarga } from "@/lib/calc/cargaRota";
 import type { CaixaInput } from "@/lib/calc/paletePacking";
 import { fmtEuro } from "@/lib/format";
 import Autocomplete from "@/components/Autocomplete";
+import { resumoErros } from "@/lib/calc/resumoErros";
 
 export interface VeiculoOpcao {
   id: number;
@@ -138,6 +139,12 @@ export default function RegistoForm({
   // "" = rota nova (ID gerado pelo servidor); preenchido = continuar essa rota.
   const [idRotaAtiva, setIdRotaAtiva] = useState(inicial?.idRota || "");
   const [erros, setErros] = useState<Record<string, string>>({});
+  // Aviso com a lista do que falta, junto ao botão: o erro por campo fica fora do ecrã no telemóvel.
+  const avisoErrosRef = useRef<HTMLDivElement>(null);
+  const [tentativasFalhadas, setTentativasFalhadas] = useState(0);
+  useEffect(() => {
+    if (tentativasFalhadas > 0) avisoErrosRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [tentativasFalhadas]);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [aGravar, setAGravar] = useState(false);
   // Secções opcionais começam encolhidas (só um botão) para o motorista
@@ -204,6 +211,12 @@ export default function RegistoForm({
 
   function set<K extends keyof Campos>(k: K, v: Campos[K]) {
     setF((prev) => ({ ...prev, [k]: v }));
+    // Campo corrigido: sai da lista do aviso.
+    setErros((prev) => {
+      if (!(k in prev)) return prev;
+      const { [k as string]: _ignorado, ...resto } = prev;
+      return resto;
+    });
   }
 
   const num = (s: string) => (s.trim() === "" ? 0 : Number(s));
@@ -458,7 +471,9 @@ export default function RegistoForm({
       }
     }
     setErros(e);
-    return Object.keys(e).length === 0;
+    const ok = Object.keys(e).length === 0;
+    if (!ok) setTentativasFalhadas((n) => n + 1);
+    return ok;
   }
 
   async function submeter(e: React.FormEvent) {
@@ -1176,6 +1191,17 @@ export default function RegistoForm({
           {avisos.map((a, i) => (
             <p key={i}>⚠️ {a}</p>
           ))}
+        </div>
+      )}
+
+      {Object.keys(erros).length > 0 && (
+        <div ref={avisoErrosRef} role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+          <p className="font-semibold">Falta preencher antes de registar:</p>
+          <ul className="mt-1 list-disc pl-5">
+            {resumoErros(erros).map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
         </div>
       )}
 
