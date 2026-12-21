@@ -143,7 +143,7 @@ export default function RegistoForm({
   const avisoErrosRef = useRef<HTMLDivElement>(null);
   const [tentativasFalhadas, setTentativasFalhadas] = useState(0);
   useEffect(() => {
-    if (tentativasFalhadas > 0) avisoErrosRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (tentativasFalhadas > 0) avisoErrosRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, [tentativasFalhadas]);
   const [msg, setMsg] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
   const [aGravar, setAGravar] = useState(false);
@@ -627,6 +627,16 @@ export default function RegistoForm({
 
   return (
     <form onSubmit={submeter} className="space-y-4 pb-10">
+      {Object.keys(erros).length > 0 && (
+        <div ref={avisoErrosRef} role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
+          <p className="font-semibold">⚠️ Existem campos obrigatórios por preencher</p>
+          <ul className="mt-1 list-disc pl-5">
+            {resumoErros(erros).map((l) => (
+              <li key={l}>{l}</li>
+            ))}
+          </ul>
+        </div>
+      )}
       {msg && (
         <div
           className={`rounded-lg p-3 text-sm ${
@@ -1195,14 +1205,9 @@ export default function RegistoForm({
       )}
 
       {Object.keys(erros).length > 0 && (
-        <div ref={avisoErrosRef} role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">
-          <p className="font-semibold">Falta preencher antes de registar:</p>
-          <ul className="mt-1 list-disc pl-5">
-            {resumoErros(erros).map((l) => (
-              <li key={l}>{l}</li>
-            ))}
-          </ul>
-        </div>
+        <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-semibold text-red-800">
+          ⚠️ Existem campos obrigatórios por preencher (veja o aviso no topo)
+        </p>
       )}
 
       <button type="submit" disabled={aGravar} className="btn w-full">
