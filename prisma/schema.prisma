@@ -147,6 +147,10 @@ model Veiculo {
   dataLimiteInspecao DateTime?
   inspecaoVerificada Boolean   @default(false)
 
+  // Data de controlo (só registo/consulta, sem avisos): aferição do tacógrafo.
+  // (A inspeção do reboque fica no próprio Reboque.)
+  dataAfericaoTacografo DateTime?
+
   pneus              Pneu[]
   paragens           Paragem[]
   manutencoes        Manutencao[]
@@ -558,6 +562,8 @@ model Reboque {
   comprimentoMm Float
   larguraMm     Float
   ativo         Boolean @default(true)
+  // Data de inspeção do reboque (só registo/consulta, sem avisos).
+  dataInspecao  DateTime?
 
   carregamentos     Carregamento[]
   veiculosHabituais Veiculo[]

@@ -21,7 +21,7 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
       { status: 400 },
     );
   }
-  const { pneus, consumo, dataLimiteInspecao, inspecaoVerificada, ...dados } = parsed.data;
+  const { pneus, consumo, dataLimiteInspecao, inspecaoVerificada, dataAfericaoTacografo, ...dados } = parsed.data;
 
   const existe = await prisma.veiculo.findUnique({ where: { id } });
   if (!existe) return NextResponse.json({ erro: "Veículo não encontrado." }, { status: 404 });
@@ -38,6 +38,7 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
       data: {
         ...dados,
         dataLimiteInspecao: novaDataLimiteInspecao,
+        dataAfericaoTacografo: dataAfericaoTacografo ? new Date(dataAfericaoTacografo) : null,
         inspecaoVerificada: prazoMudou ? false : (inspecaoVerificada ?? existe.inspecaoVerificada),
       },
     }),

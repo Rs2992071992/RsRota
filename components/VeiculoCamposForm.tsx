@@ -179,6 +179,18 @@ export default function VeiculoCamposForm({
         </div>
       </div>
 
+      <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3">
+        <div>
+          <label className="label">Data de aferição do tacógrafo</label>
+          <input
+            type="date"
+            className="input"
+            value={f.dataAfericaoTacografo ?? ""}
+            onChange={(e) => setF((p) => ({ ...p, dataAfericaoTacografo: e.target.value || null }))}
+          />
+        </div>
+      </div>
+
       <div className="mt-4">
         <h4 className="mb-2 font-semibold">Pneus por eixo (custo / km)</h4>
         <div className="overflow-x-auto">

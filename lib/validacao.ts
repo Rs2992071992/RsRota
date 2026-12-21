@@ -194,6 +194,7 @@ export const veiculoSchema = z.object({
   fatorOcupacaoPalete: z.number().positive("Deve ser > 0").optional(),
   // Inspeção periódica — prazo + confirmação de que já foi feita.
   dataLimiteInspecao: z.string().trim().nullable().optional(),
+  dataAfericaoTacografo: z.string().trim().nullable().optional(),
   inspecaoVerificada: z.boolean().optional(),
   pneus: z.array(z.object({ eixo: z.string().trim().min(1), custo: n, km: n.positive() })).max(50),
   // Tabela de consumo própria (L/100km por escalão de carga) — só PESADO;
@@ -398,6 +399,7 @@ export const reboqueSchema = z.object({
   comprimentoMm: n.positive("Deve ser > 0"),
   larguraMm: n.positive("Deve ser > 0"),
   ativo: z.boolean().optional(),
+  dataInspecao: z.string().trim().nullable().optional(),
 });
 
 export const reboqueUpdateSchema = reboqueSchema.partial();

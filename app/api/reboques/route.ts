@@ -25,6 +25,9 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  const reboque = await prisma.reboque.create({ data: parsed.data });
+  const { dataInspecao, ...dados } = parsed.data;
+  const reboque = await prisma.reboque.create({
+    data: { ...dados, dataInspecao: dataInspecao ? new Date(dataInspecao) : null },
+  });
   return NextResponse.json({ ok: true, reboque }, { status: 201 });
 }

@@ -11,11 +11,15 @@ export interface ReboqueBD {
   comprimentoMm: number;
   larguraMm: number;
   ativo: boolean;
+  dataInspecao: Date | string | null;
 }
 
-type ReboqueForm = { nome: string; matricula: string; comprimentoMm: number; larguraMm: number; ativo: boolean };
+type ReboqueForm = { nome: string; matricula: string; comprimentoMm: number; larguraMm: number; ativo: boolean; dataInspecao: string };
 
-const FORM_VAZIO: ReboqueForm = { nome: "", matricula: "", comprimentoMm: 8150, larguraMm: 2480, ativo: true };
+const paraData = (d: Date | string | null) => (d ? new Date(d).toISOString().slice(0, 10) : "");
+const fmtData = (d: Date | string | null) => (d ? new Date(d).toLocaleDateString("pt-PT", { timeZone: "UTC" }) : "—");
+
+const FORM_VAZIO: ReboqueForm = { nome: "", matricula: "", comprimentoMm: 8150, larguraMm: 2480, ativo: true, dataInspecao: "" };
 
 export default function ReboquesManager({ reboques }: { reboques: ReboqueBD[] }) {
   const router = useRouter();
@@ -60,6 +64,9 @@ export default function ReboquesManager({ reboques }: { reboques: ReboqueBD[] })
               <p className="mt-1 text-sm">
                 Caixa: <span className="font-bold">{r.comprimentoMm} × {r.larguraMm} mm</span>
               </p>
+              <p className="text-sm">
+                Inspeção: <span className="font-bold">{fmtData(r.dataInspecao)}</span>
+              </p>
               <div className="mt-3 flex gap-2">
                 <button onClick={() => setAEditar(r)} className="btn-secondary text-sm">Editar</button>
                 <button onClick={() => apagar(r.id)} className="text-sm text-red-500 hover:text-red-700">Apagar</button>
@@ -78,7 +85,7 @@ export default function ReboquesManager({ reboques }: { reboques: ReboqueBD[] })
             const res = await fetch("/api/reboques", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ...f, matricula: f.matricula.trim() || null }),
+              body: JSON.stringify({ ...f, matricula: f.matricula.trim() || null, dataInspecao: f.dataInspecao || null }),
             });
             return res;
           }}
@@ -98,13 +105,14 @@ export default function ReboquesManager({ reboques }: { reboques: ReboqueBD[] })
             comprimentoMm: aEditar.comprimentoMm,
             larguraMm: aEditar.larguraMm,
             ativo: aEditar.ativo,
+            dataInspecao: paraData(aEditar.dataInspecao),
           }}
           onClose={() => setAEditar(null)}
           onSubmit={async (f) => {
             const res = await fetch(`/api/reboques/${aEditar.id}`, {
               method: "PATCH",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ...f, matricula: f.matricula.trim() || null }),
+              body: JSON.stringify({ ...f, matricula: f.matricula.trim() || null, dataInspecao: f.dataInspecao || null }),
             });
             return res;
           }}
@@ -194,6 +202,15 @@ function ReboqueModal({
               className="input"
               value={f.larguraMm}
               onChange={(e) => setF((p) => ({ ...p, larguraMm: Number(e.target.value) }))}
+            />
+          </div>
+          <div className="col-span-2">
+            <label className="label">Data de inspeção do reboque</label>
+            <input
+              type="date"
+              className="input"
+              value={f.dataInspecao}
+              onChange={(e) => setF((p) => ({ ...p, dataInspecao: e.target.value }))}
             />
           </div>
           <div className="col-span-2 flex items-center gap-2">

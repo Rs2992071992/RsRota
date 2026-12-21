@@ -32,12 +32,13 @@ export async function POST(req: Request) {
       { status: 400 },
     );
   }
-  const { pneus, consumo, dataLimiteInspecao, ...dados } = parsed.data;
+  const { pneus, consumo, dataLimiteInspecao, dataAfericaoTacografo, ...dados } = parsed.data;
 
   const veiculo = await prisma.veiculo.create({
     data: {
       ...dados,
       dataLimiteInspecao: dataLimiteInspecao ? new Date(dataLimiteInspecao) : null,
+      dataAfericaoTacografo: dataAfericaoTacografo ? new Date(dataAfericaoTacografo) : null,
       pneus: { create: pneus.map((p, i) => ({ eixo: p.eixo, custo: p.custo, km: p.km, ordem: i + 1 })) },
       consumoTabela: { create: consumo.map((c) => ({ cargaKg: c.cargaKg, consumoL100: c.consumoL100 })) },
     },

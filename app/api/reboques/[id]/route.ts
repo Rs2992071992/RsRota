@@ -25,7 +25,15 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string 
   const existe = await prisma.reboque.findUnique({ where: { id } });
   if (!existe) return NextResponse.json({ erro: "Reboque não encontrado." }, { status: 404 });
 
-  const reboque = await prisma.reboque.update({ where: { id }, data: parsed.data });
+  // dataInspecao: ausente = não mexer; vazio/null = limpar.
+  const { dataInspecao, ...dados } = parsed.data;
+  const reboque = await prisma.reboque.update({
+    where: { id },
+    data: {
+      ...dados,
+      ...(dataInspecao !== undefined ? { dataInspecao: dataInspecao ? new Date(dataInspecao) : null } : {}),
+    },
+  });
   return NextResponse.json({ ok: true, reboque });
 }
 
