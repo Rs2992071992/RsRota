@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSessao } from "@/lib/session";
 import { pedidoPaleteUpdateSchema } from "@/lib/validacao";
+import { carregarCarregamento } from "@/lib/carregamento-service";
 
 // PATCH /api/carregamentos/[id]/pedidos/[pedidoId] — corrige a quantidade de
 // uma linha de pedido já registada (só escritório).
@@ -38,7 +39,9 @@ export async function PATCH(req: Request, props: { params: Promise<{ id: string;
       ...(orientacao !== undefined && { orientacao }),
     },
   });
-  return NextResponse.json({ ok: true, pedido });
+  // O ecrã usa isto em vez de recarregar a página inteira.
+  const carregamento = await carregarCarregamento(carregamentoId);
+  return NextResponse.json({ ok: true, pedido, carregamento });
 }
 
 // DELETE /api/carregamentos/[id]/pedidos/[pedidoId] — remove uma linha de

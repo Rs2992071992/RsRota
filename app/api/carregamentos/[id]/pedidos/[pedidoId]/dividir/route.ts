@@ -42,6 +42,12 @@ export async function POST(req: Request, props: { params: Promise<{ id: string; 
   }
 
   await prisma.$transaction(async (tx) => {
+    // Abre espaço para a linha nova logo a seguir à original: uma só consulta
+    // (antes renumerava todas as linhas, uma consulta por linha).
+    await tx.pedidoPalete.updateMany({
+      where: { carregamentoId, ordem: { gt: pedido.ordem } },
+      data: { ordem: { increment: 1 } },
+    });
     await tx.pedidoPalete.update({
       where: { id: pedidoId },
       data: { quantidade: pedido.quantidade - quantidade },
@@ -53,18 +59,9 @@ export async function POST(req: Request, props: { params: Promise<{ id: string; 
         tipoPaleteId: pedido.tipoPaleteId,
         orientacao: orientacao ?? pedido.orientacao,
         quantidade,
-        ordem: pedido.ordem, // fica logo a seguir à original (id maior desempata)
+        ordem: pedido.ordem + 1, // logo a seguir à original (as seguintes já subiram 1: sem empates)
       },
     });
-    // Renumera a sequência de carga: 1, 2, 3, … por (ordem, id).
-    const todos = await tx.pedidoPalete.findMany({
-      where: { carregamentoId },
-      orderBy: [{ ordem: "asc" }, { id: "asc" }],
-      select: { id: true },
-    });
-    for (let i = 0; i < todos.length; i++) {
-      await tx.pedidoPalete.update({ where: { id: todos[i].id }, data: { ordem: i + 1 } });
-    }
   });
 
   const detalhe = await carregarCarregamento(carregamentoId);

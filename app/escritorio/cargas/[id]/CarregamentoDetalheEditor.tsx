@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { CarregamentoDetalhe, SimulacaoOrdem } from "@/lib/carregamento-service";
 import CarregamentoFloorPlan from "@/components/CarregamentoFloorPlan";
 import DescarregarPdfBotao from "@/components/DescarregarPdfBotao";
 import { reordenarArrastando } from "@/lib/carregamento-ordem";
 import Autocomplete from "@/components/Autocomplete";
+import { rodarOtimista } from "@/lib/carregamento-otimista";
 
 type Detalhe = Omit<CarregamentoDetalhe, "data"> & { data: string };
 
@@ -94,7 +95,25 @@ export default function CarregamentoDetalheEditor({
   const router = useRouter();
   // Fonte de verdade: vem sempre recalculada do servidor (packing incluído)
   // depois de cada router.refresh() — não guardamos cópia local editável.
-  const detalhe = detalheInicial;
+  const [detalhe, setDetalheEstado] = useState<Detalhe>(detalheInicial);
+  const detalheRef = useRef<Detalhe>(detalheInicial);
+  const setDetalhe = (d: Detalhe) => {
+    detalheRef.current = d;
+    setDetalheEstado(d);
+  };
+  // Cliques seguidos no ↻: cada um aplica-se logo no ecrã e vai para uma fila que fala com o
+  // servidor um de cada vez. Linhas novas têm id provisório (negativo) até o servidor responder.
+  const filaRef = useRef<Promise<void>>(Promise.resolve());
+  const pendentesRef = useRef(0);
+  const idsServidorRef = useRef<Set<number>>(new Set(detalheInicial.pedidos.map((p) => p.id)));
+  const idRealRef = useRef<Map<number, number>>(new Map());
+  const tempIdRef = useRef(-1);
+  useEffect(() => {
+    // Novos dados vindos do servidor (router.refresh noutras ações).
+    setDetalhe(detalheInicial);
+    idsServidorRef.current = new Set(detalheInicial.pedidos.map((p) => p.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detalheInicial]);
 
   // Cópia local (não só a prop): permite reconhecer de imediato um cliente
   // criado agora mesmo, sem esperar pelo router.refresh().
@@ -271,7 +290,7 @@ export default function CarregamentoDetalheEditor({
   }
 
   /** Grava uma nova sequência de carga (lista completa de pedidoId). */
-  async function gravarOrdem(ordemPedidoIds: number[]) {
+  async function gravarOrdem(ordemPedidoIds: number[]): Promise<Detalhe | null> {
     const res = await fetch(`/api/carregamentos/${detalhe.id}/pedidos/ordem`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -280,9 +299,10 @@ export default function CarregamentoDetalheEditor({
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       setErro(data.erro || "Erro ao reordenar.");
-      return false;
+      return null;
     }
-    return true;
+    const data = await res.json().catch(() => ({}));
+    return (data.carregamento as Detalhe | undefined) ?? detalheRef.current;
   }
 
   /** Arrasto na planta: `pedidoId` foi largado antes/depois de `alvoPedidoId`.
@@ -295,9 +315,17 @@ export default function CarregamentoDetalheEditor({
     setSimulacao(null);
     setAReordenar(true);
     try {
-      const linha = detalhe.pedidos.find((p) => p.id === pedidoId);
-      let pedidosAtuais: Detalhe["pedidos"] = detalhe.pedidos;
+      // Se há ↻ ainda a gravar, espera: os ids provisórios só passam a reais quando acabam.
+      await filaRef.current;
+      const base = detalheRef.current;
+      const pedidoIdReal = idRealRef.current.get(pedidoId) ?? pedidoId;
+      const alvoReal = idRealRef.current.get(alvoPedidoId) ?? alvoPedidoId;
+      pedidoId = pedidoIdReal;
+      alvoPedidoId = alvoReal;
+      const linha = base.pedidos.find((p) => p.id === pedidoId);
+      let pedidosAtuais: Detalhe["pedidos"] = base.pedidos;
       let idParaMover = pedidoId;
+      let resultado: Detalhe = base;
 
       if (linha && linha.quantidade > 1) {
         const resDividir = await fetch(
@@ -313,8 +341,9 @@ export default function CarregamentoDetalheEditor({
           setErro(dataDividir.erro || "Erro ao separar a palete.");
           return;
         }
-        pedidosAtuais = dataDividir.carregamento.pedidos;
-        const idsAntigos = new Set(detalhe.pedidos.map((p) => p.id));
+        resultado = dataDividir.carregamento as Detalhe;
+        pedidosAtuais = resultado.pedidos;
+        const idsAntigos = new Set(base.pedidos.map((p) => p.id));
         const novaLinha = pedidosAtuais.find((p) => !idsAntigos.has(p.id));
         if (!novaLinha) {
           setErro("Erro ao separar a palete.");
@@ -325,8 +354,13 @@ export default function CarregamentoDetalheEditor({
 
       const ordemAtual = pedidosAtuais.map((p) => p.id);
       const novaOrdem = reordenarArrastando(ordemAtual, idParaMover, alvoPedidoId, posicao);
-      if (novaOrdem !== ordemAtual && !(await gravarOrdem(novaOrdem))) return;
-      router.refresh();
+      if (novaOrdem !== ordemAtual) {
+        const depois = await gravarOrdem(novaOrdem);
+        if (!depois) return;
+        resultado = depois;
+      }
+      idsServidorRef.current = new Set(resultado.pedidos.map((p) => p.id));
+      setDetalhe(resultado);
     } catch {
       setErro("Erro de ligação.");
     } finally {
@@ -335,36 +369,54 @@ export default function CarregamentoDetalheEditor({
   }
 
   /** ↻ na planta: separa a palete clicada numa linha própria e roda só essa.
-   * Se a linha já só tem 1 palete, alterna a orientação sem criar linha nova. */
-  async function rodarPalete(pedidoId: number, rotacionadoAtual: boolean) {
+   * Se a linha já só tem 1 palete, alterna a orientação sem criar linha nova.
+   * Aplica-se logo no ecrã; o servidor grava por trás (fila). */
+  function rodarPalete(pedidoId: number, rotacionadoAtual: boolean) {
     setErro("");
     setSimulacao(null);
-    setAReordenar(true);
+    const atual = detalheRef.current;
+    const linha = atual.pedidos.find((p) => p.id === pedidoId);
+    if (!linha) return;
     const alvo = rotacionadoAtual ? "COMPRIDO" : "TRAVES";
-    const linha = detalhe.pedidos.find((p) => p.id === pedidoId);
+    const dividir = linha.quantidade > 1;
+    const tempId = dividir ? tempIdRef.current-- : null;
+    setDetalhe(rodarOtimista(atual, pedidoId, alvo, tempId));
+    pendentesRef.current += 1;
+    filaRef.current = filaRef.current.then(() => enviarRotacao(pedidoId, alvo, dividir, tempId));
+  }
+
+  async function enviarRotacao(pedidoId: number, alvo: "COMPRIDO" | "TRAVES", dividir: boolean, tempId: number | null) {
     try {
-      const res =
-        linha && linha.quantidade === 1
-          ? await fetch(`/api/carregamentos/${detalhe.id}/pedidos/${pedidoId}`, {
-              method: "PATCH",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ orientacao: alvo }),
-            })
-          : await fetch(`/api/carregamentos/${detalhe.id}/pedidos/${pedidoId}/dividir`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ quantidade: 1, orientacao: alvo }),
-            });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setErro(data.erro || "Erro ao rodar a palete.");
-        return;
+      const idReal = idRealRef.current.get(pedidoId) ?? pedidoId;
+      const res = dividir
+        ? await fetch(`/api/carregamentos/${detalheRef.current.id}/pedidos/${idReal}/dividir`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ quantidade: 1, orientacao: alvo }),
+          })
+        : await fetch(`/api/carregamentos/${detalheRef.current.id}/pedidos/${idReal}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ orientacao: alvo }),
+          });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.erro || "Erro ao rodar a palete.");
+      const novo = data.carregamento as Detalhe | undefined;
+      if (novo) {
+        if (tempId !== null) {
+          const linhaNova = novo.pedidos.find((p) => !idsServidorRef.current.has(p.id));
+          if (linhaNova) idRealRef.current.set(tempId, linhaNova.id);
+        }
+        idsServidorRef.current = new Set(novo.pedidos.map((p) => p.id));
       }
-      router.refresh();
-    } catch {
-      setErro("Erro de ligação.");
-    } finally {
-      setAReordenar(false);
+      pendentesRef.current -= 1;
+      // Só troca pelo valor do servidor quando já não há mais cliques à espera (senão
+      // desfazia no ecrã os cliques seguintes até eles serem gravados).
+      if (pendentesRef.current === 0 && novo) setDetalhe(novo);
+    } catch (e) {
+      pendentesRef.current = 0;
+      setErro(e instanceof Error && e.message ? e.message : "Erro de ligação.");
+      router.refresh(); // volta ao que está realmente gravado
     }
   }
 
