@@ -50,7 +50,7 @@ Ordem por risco (menor primeiro), cada uma com fila local + reenvio + testes de 
 - Cada passo: APK nova + teste num telemóvel real pelo Ricardo antes do passo seguinte
 
 ### Fase 4 — Segurança diferida (sem urgência; rodar npm audit nos 3 projetos de tempos a tempos)
-- [ ] 4.1 zod 3 → 4 (corrige o único aviso alto que resta no npm audit; alteração grande — migrar schemas por ficheiro, com testes)
+- [x] 4.1 zod 3 → 4 feito 2026-12-22 (nova `parcial()` em lib/validacao.ts: o `.partial()` do zod 4 aplica os defaults e repunha campos nos PATCH)
 - [ ] 4.2 Token do motorista no Keystore do Android (precisa de teste em telemóvel real)
 - [ ] 4.3 Testar num telemóvel as proteções entre motoristas (POST /api/paragens ignora campos do escritório e rotas alheias)
 

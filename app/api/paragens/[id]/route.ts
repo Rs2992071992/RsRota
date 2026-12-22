@@ -2,13 +2,13 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getSessaoInfo } from "@/lib/session";
-import { paragemSchema } from "@/lib/validacao";
+import { paragemBaseSchema, parcial } from "@/lib/validacao";
 import { snapshotParaRegisto } from "@/lib/snapshot-service";
 import { resolverPaleteDimensoes, resolverPaleteDimensoesMuitas } from "@/lib/rotas-service";
 
 // Atualização parcial — usada para editar a receita (escritório) ou corrigir uma
 // paragem (escritório, ou o próprio motorista nas suas paragens).
-const patchSchema = paragemSchema.innerType().partial();
+const patchSchema = parcial(paragemBaseSchema);
 
 /**
  * Verifica permissão sobre uma paragem: escritório pode tudo; um motorista só

@@ -2,11 +2,11 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getSessao } from "@/lib/session";
-import { devisSchema } from "@/lib/validacao";
+import { devisSchema, parcial } from "@/lib/validacao";
 import { totaisDevis } from "@/lib/calc/orcamento";
 
 // Atualização parcial de um orçamento (linhas, preços, estado, validade, …).
-const patchSchema = devisSchema.partial();
+const patchSchema = parcial(devisSchema);
 
 // PATCH /api/devis/[id] — edita um orçamento (só escritório). Recalcula os totais
 // quando as linhas ou o IVA mudam.

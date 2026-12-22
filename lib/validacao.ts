@@ -12,12 +12,26 @@ export const ROTULOS_TIPO_PALETE: Record<string, string> = {
   PALETE_120X100: "Palete 120×100cm",
 };
 
+/**
+ * Versão "parcial" de um objeto zod para PATCH: todos os campos opcionais e SEM
+ * valores por defeito. No zod 4, `.partial()` aplica os `.default()` quando o campo
+ * falta, o que num PATCH repunha campos (ex.: receitaPaga) a 0 sem ninguém pedir.
+ */
+export function parcial<S extends z.ZodRawShape>(schema: z.ZodObject<S>) {
+  const shape: Record<string, z.ZodType> = {};
+  for (const [k, v] of Object.entries(schema.shape) as [string, z.ZodType][]) {
+    shape[k] = (v instanceof z.ZodDefault ? (v.def.innerType as z.ZodType) : v).optional();
+  }
+  return z.object(shape) as z.ZodObject<{
+    [K in keyof S]: z.ZodOptional<S[K] extends z.ZodDefault<infer I extends z.ZodType> ? I : S[K]>;
+  }>;
+}
+
 const numNaoNeg = z.number().nonnegative("Não pode ser negativo");
 const numOpcional = z.number().nonnegative("Não pode ser negativo").nullable().optional();
 
 /** Schema de uma paragem (entrada do motorista §3.1). */
-export const paragemSchema = z
-  .object({
+export const paragemBaseSchema = z.object({
     // Opcional: vazio/ausente => rota nova (o servidor gera o ID); preenchido => continuar rota.
     idRota: z.string().trim().optional(),
     data: z.string().min(1, "Data obrigatória"),
@@ -94,7 +108,9 @@ export const paragemSchema = z
     dataPagamento: z.string().nullable().optional(),
     litrosEspanha: numOpcional,
     custoEspanha: numOpcional,
-  })
+});
+
+export const paragemSchema = paragemBaseSchema
   .superRefine((d, ctx) => {
     if (d.kmFinal < d.kmInicial) {
       ctx.addIssue({
@@ -214,7 +230,7 @@ export const manutencaoSchema = z.object({
   dias: z.number().nonnegative().nullable().optional(),
 });
 
-export const manutencaoUpdateSchema = manutencaoSchema.partial();
+export const manutencaoUpdateSchema = parcial(manutencaoSchema);
 
 export type ManutencaoForm = z.infer<typeof manutencaoSchema>;
 
@@ -388,7 +404,7 @@ export const tipoPaleteSchema = z.object({
   ordem: z.number().int().optional(),
 });
 
-export const tipoPaleteUpdateSchema = tipoPaleteSchema.partial();
+export const tipoPaleteUpdateSchema = parcial(tipoPaleteSchema);
 
 export type TipoPaleteForm = z.infer<typeof tipoPaleteSchema>;
 
@@ -402,7 +418,7 @@ export const reboqueSchema = z.object({
   dataInspecao: z.string().trim().nullable().optional(),
 });
 
-export const reboqueUpdateSchema = reboqueSchema.partial();
+export const reboqueUpdateSchema = parcial(reboqueSchema);
 
 export type ReboqueForm = z.infer<typeof reboqueSchema>;
 
@@ -530,8 +546,7 @@ export const pedidoTransporteSchema = pedidoTransporteBase
 
 export type PedidoTransporteForm = z.infer<typeof pedidoTransporteSchema>;
 
-export const pedidoTransporteUpdateSchema = pedidoTransporteBase
-  .partial()
+export const pedidoTransporteUpdateSchema = parcial(pedidoTransporteBase)
   .extend({ estado: z.enum(["ACEITE", "CANCELADO"]).optional() })
   .refine((d) => !d.janelaInicio || !d.janelaFim || d.janelaInicio <= d.janelaFim, {
     message: "A janela termina antes de começar.",
