@@ -44,7 +44,7 @@ Os números mudaram desde as notas de outubro (entraram mais rotas):
 
 ### Fase 3 — Offline completo na app do Motorista (valor para quem está na estrada)
 Ordem por risco (menor primeiro), cada uma com fila local + reenvio + testes de simulação (como em 2026-10-28):
-- [ ] 3.1 Avarias offline (só criar)
+- [x] 3.1 Avarias offline (só criar) — feito 2026-12-22 (APK app-motorista-2212.apk); falta teste do Ricardo num telemóvel real
 - [ ] 3.2 Corrigir paragem offline (conflitos: servidor recalcula — decidir regra "última escrita ganha" ou aviso)
 - [ ] 3.3 Criar rota nova offline (gera idRota localmente — risco de duplicados; definir como reconciliar)
 - Cada passo: APK nova + teste num telemóvel real pelo Ricardo antes do passo seguinte
