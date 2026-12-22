@@ -56,7 +56,7 @@ Ordem por risco (menor primeiro), cada uma com fila local + reenvio + testes de 
 
 ### Fase 5 — Opcionais
 - [ ] Folha de registo com os 31 dias pré-numerados; nota "recolha p/ <cliente>" na folha
-- [ ] Reduzir a duplicação do motor cargaRota/paletePacking (site + Android) — hoje são 2 cópias que têm de ficar iguais
+- [x] Motor cargaRota/paletePacking/resumoErros: fonte única no site; `npm run sync:android` gera a cópia do Android e `tests/calc/androidCalcSync.test.ts` falha se divergirem (2026-12-22)
 
 ### Ordem sugerida e porquê
 1 → 2 → 3.1 → 4.1 → 3.2 → 3.3 → resto. A Fase 1 é rápida e destrava dados reais; a 2 corrige números de faturação
