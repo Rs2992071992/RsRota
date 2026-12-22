@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import SeloPrazo from "@/components/SeloPrazo";
 
 export interface ReboqueBD {
   id: number;
@@ -65,8 +66,9 @@ export default function ReboquesManager({ reboques }: { reboques: ReboqueBD[] })
                 Caixa: <span className="font-bold">{r.comprimentoMm} × {r.larguraMm} mm</span>
               </p>
               <p className="text-sm">
-                Inspeção: <span className="font-bold">{fmtData(r.dataInspecao)}</span>
+                Próxima inspeção: <span className="font-bold">{fmtData(r.dataInspecao)}</span>
               </p>
+              <SeloPrazo rotulo="Inspeção" prazo={r.dataInspecao} />
               <div className="mt-3 flex gap-2">
                 <button onClick={() => setAEditar(r)} className="btn-secondary text-sm">Editar</button>
                 <button onClick={() => apagar(r.id)} className="text-sm text-red-500 hover:text-red-700">Apagar</button>
@@ -205,7 +207,7 @@ function ReboqueModal({
             />
           </div>
           <div className="col-span-2">
-            <label className="label">Data de inspeção do reboque</label>
+            <label className="label">Próxima inspeção do reboque (prazo)</label>
             <input
               type="date"
               className="input"

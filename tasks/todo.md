@@ -15,7 +15,7 @@ sem decisão explícita do Ricardo (pedido de 2026-10-11).
 ### Fase 1 — Fechar o que só o Ricardo pode fazer (sem código, ~30 min)
 - [ ] Rota RIC-Tec-absorvalor, paragem Gesplast: "Faturar esta recolha a" = Ges-sacofilme; pôr a receita (está a 0).
   Muda o rateio 47,7/52,3 → 16,8/83,2 — conferir o resultado depois
-- [ ] Cópia FORA do PC de release-key.jks + keystore.properties (Motorista e Administração)
+- [x] Cópia FORA do PC de release-key.jks + keystore.properties (Motorista e Administração) — feito pelo Ricardo 2026-12-22
 - [ ] RIC-Tec-eurored: aviso "sem espaço" é legítimo (1 de 30 paletes, 95 % da caixa) — só confirmar
 
 ### Fase 2 — Decisões sobre cálculos (SESSÃO DE CONVERSA, só depois código) — a mais valiosa, mexe em faturação
@@ -125,7 +125,7 @@ prazo do token, chave do Android).
 - [x] Badge de Tarefas usa a mesma cópia
 - [x] Token da app: 30 → 90 dias (`lib/auth.ts::TTL_TOKEN_APP_SEG`)
 - [x] Testado com simulação (7 cenários) + tsc + build; APK nova gerada
-- [ ] Chave `release-key.jks` + `keystore.properties`: cópia fora do PC (feita pelo Ricardo)
+- [x] Chave `release-key.jks` + `keystore.properties`: cópia fora do PC (feita pelo Ricardo 2026-12-22)
 - Avarias offline e criar rota nova offline: NÃO feitos (fora de âmbito)
 
 ## 🔄 Tarefas do escritório para o motorista (2026-10-01) — branch `feat/tarefas`

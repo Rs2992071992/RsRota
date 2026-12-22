@@ -74,7 +74,7 @@ export interface VeiculoForm {
   /** Prazo de inspeção (yyyy-mm-dd) — aviso ao motorista a partir de 45 dias antes. */
   dataLimiteInspecao: string | null;
   inspecaoVerificada: boolean;
-  /** Data de aferição do tacógrafo (yyyy-mm-dd). */
+  /** Prazo da próxima aferição do tacógrafo (yyyy-mm-dd). */
   dataAfericaoTacografo: string | null;
   pneus: PneuForm[];
   /** Tabela de consumo própria (L/100km por escalão de carga, só PESADO) —
@@ -208,7 +208,7 @@ const LABELS_CAMPO: Record<string, string> = Object.fromEntries([
   ["nome", "Nome"],
   ["matricula", "Matrícula"],
   ["dataLimiteInspecao", "Data limite de inspeção"],
-  ["dataAfericaoTacografo", "Data de aferição do tacógrafo"],
+  ["dataAfericaoTacografo", "Próxima aferição do tacógrafo (prazo)"],
   ...CAMPOS_CUSTO_COMUM,
   ...CAMPOS_DEPRECIACAO,
   ...CAMPOS_CAPACIDADE,

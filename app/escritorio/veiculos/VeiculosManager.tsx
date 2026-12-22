@@ -15,6 +15,7 @@ import {
   type VeiculoForm,
 } from "@/lib/veiculo-form";
 import VeiculoCamposForm from "@/components/VeiculoCamposForm";
+import SeloPrazo from "@/components/SeloPrazo";
 import type { ManutencaoBD } from "./ManutencoesModal";
 
 export interface VeiculoBD {
@@ -22,6 +23,7 @@ export interface VeiculoBD {
   nome: string;
   matricula: string | null;
   ativo: boolean;
+  dataAfericaoTacografo?: Date | string | null;
   categoria: "LIGEIRO" | "PESADO";
   valorAquisicao: number;
   valorResidual: number;
@@ -108,6 +110,7 @@ export default function VeiculosManager({ veiculos, template, avariasPendentes, 
                 <p className="text-sm text-gray-500">
                   {v.matricula || "sem matrícula"} · {v.nParagens} paragem(ns)
                 </p>
+                <SeloPrazo rotulo="Tacógrafo" prazo={v.dataAfericaoTacografo} />
                 {v.categoria === "PESADO" && (
                   <p className="mt-2 text-sm">
                     Custo veículo / km:{" "}

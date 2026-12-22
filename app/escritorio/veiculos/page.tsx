@@ -53,6 +53,7 @@ export default async function VeiculosPage() {
     nome: v.nome,
     matricula: v.matricula,
     ativo: v.ativo,
+    dataAfericaoTacografo: v.dataAfericaoTacografo,
     categoria: v.categoria as "LIGEIRO" | "PESADO",
     valorAquisicao: v.valorAquisicao,
     valorResidual: v.valorResidual,

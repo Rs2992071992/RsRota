@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { prisma } from "@/lib/db";
+import { avisosDePrazos } from "@/lib/calc/prazosControlo";
 import { carregarBase, carregarDashboard, carregarPoupancaEspanha } from "@/lib/dashboard-service";
 import { fmtEuro, fmtNum } from "@/lib/format";
 import {
@@ -12,12 +14,43 @@ export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
   const base = await carregarBase();
-  const [d, espanha] = await Promise.all([carregarDashboard(base), carregarPoupancaEspanha(base)]);
+  const [d, espanha, veiculosPrazo, reboquesPrazo] = await Promise.all([
+    carregarDashboard(base),
+    carregarPoupancaEspanha(base),
+    prisma.veiculo.findMany({ select: { id: true, nome: true, matricula: true, ativo: true, dataAfericaoTacografo: true } }),
+    prisma.reboque.findMany({ select: { id: true, nome: true, matricula: true, ativo: true, dataInspecao: true } }),
+  ]);
+  const avisosPrazo = avisosDePrazos(veiculosPrazo, reboquesPrazo);
+  const caixaAvisos = avisosPrazo.length > 0 && (
+    <div className="rounded-xl border border-amber-300 bg-amber-50 p-4">
+      <h2 className="mb-2 font-semibold text-amber-900">⚠️ Prazos a acabar</h2>
+      <ul className="space-y-1 text-sm">
+        {avisosPrazo.map((a) => (
+          <li key={`${a.tipo}-${a.nome}`}>
+            <Link href={a.href} className="underline">
+              {a.tipo === "TACOGRAFO" ? "Aferição do tacógrafo" : "Inspeção do reboque"} — {a.nome}
+              {a.matricula ? ` (${a.matricula})` : ""}
+            </Link>
+            :{" "}
+            <span className={a.estado === "VENCIDO" ? "font-semibold text-red-700" : "text-amber-900"}>
+              {a.dias < 0
+                ? `vencida há ${-a.dias} dia${a.dias === -1 ? "" : "s"}`
+                : a.dias === 0
+                  ? "vence hoje"
+                  : `faltam ${a.dias} dia${a.dias === 1 ? "" : "s"}`}
+            </span>{" "}
+            <span className="text-gray-500">(prazo {a.prazo.split("-").reverse().join("/")})</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 
   if (d.kpis.nRotas === 0) {
     return (
       <div className="space-y-3">
         <h1 className="text-2xl font-bold">Dashboard</h1>
+        {caixaAvisos}
         <div className="card text-gray-500">
           Ainda não há rotas registadas. Comece por{" "}
           <Link href="/escritorio/importar" className="text-brand underline">
@@ -32,6 +65,7 @@ export default async function DashboardPage() {
   return (
     <div className="space-y-5">
       <h1 className="text-2xl font-bold">Dashboard de Rentabilidade</h1>
+      {caixaAvisos}
 
       {/* KPIs */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">

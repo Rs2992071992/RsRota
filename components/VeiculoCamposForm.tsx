@@ -181,7 +181,7 @@ export default function VeiculoCamposForm({
 
       <div className="mt-4 grid grid-cols-2 gap-3 rounded-lg bg-gray-50 p-3">
         <div>
-          <label className="label">Data de aferição do tacógrafo</label>
+          <label className="label">Próxima aferição do tacógrafo (prazo)</label>
           <input
             type="date"
             className="input"
